@@ -272,6 +272,9 @@ function Coaching() {
   const [reply, set] = React.useState("");
   function advance() {
     if (wrong && !reply) {
+      tone(659.26, 0.28, 0.065);
+      tone(987.77, 0.49, 0.055, 0.095);
+      tone(1318.51, 0.42, 0.017, 0.11);
       set(
         "Correct. " +
           (kind === "units"
