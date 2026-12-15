@@ -1,0 +1,1406 @@
+import { CircuitSketch } from "./diagrams";
+import { tone as bell, updateAudio } from "./audio";
+import React from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Zap,
+  Star,
+  Sun,
+  Moon,
+  Volume2,
+  VolumeX,
+  Settings,
+  Pause,
+  Play,
+  FastForward,
+  ClipboardList,
+  ChevronRight,
+  Lightbulb,
+  MousePointer2,
+  Eraser,
+  Plus,
+  Minus,
+  RotateCw,
+  Scan,
+  Layers,
+  BookOpen,
+  FlaskConical,
+  ChartSpline,
+  X,
+  Check,
+  Lock,
+  Undo2,
+  Redo2,
+  Mountain,
+  Coins,
+  ArrowRight,
+  ChevronDown,
+  Clock3,
+  Activity,
+  Expand,
+  Map as MapIcon,
+  HelpCircle,
+  Grid2x2,
+} from "lucide-react";
+import { createWorld, point } from "./world";
+import {
+  starter,
+  mag,
+  arg,
+  solve,
+  defaults,
+  unlock,
+  cost,
+  names,
+  type Part,
+  type Data,
+} from "./sim";
+import { check, jobs, island } from "./jobs";
+import "@fontsource-variable/nunito-sans";
+import "./style.css";
+const fresh = () => ({
+  parts: starter() as Part[],
+  money: 1500,
+  level: 1,
+  done: [] as number[],
+  land: 0,
+  hz: 1000,
+  day: 0,
+  sound: false,
+  cycle: true,
+  labels: true,
+  bonus: 0,
+  stars: 0,
+});
+let s: ReturnType<typeof fresh> =
+  JSON.parse(localStorage.getItem("ccity4") || "null") || fresh();
+let speed = 1,
+  tool = "",
+  start = "",
+  sel = -1,
+  panel = "",
+  hint = 0,
+  job = s.level,
+  msg = "",
+  msgTime = 0,
+  now = 0,
+  phase = 0,
+  elapsed = 0,
+  night = 0,
+  step = 0.001,
+  event = "",
+  eventTime = 0,
+  nextEvent = 160,
+  pred: number | undefined,
+  err = "",
+  time = 0,
+  rate = 0,
+  scale = 9,
+  mode = "Time",
+  end = false;
+let data: Data = {},
+  history: Part[][] = [],
+  future: Part[][] = [],
+  ac: Part[] = [],
+  dc: Part[] = [],
+  wave: number[] = [],
+  sweep: number[][] = [],
+  solution: Part[] | undefined,
+  live: number[] = [],
+  lastPay = 0,
+  lastSave = 0;
+const root = createRoot(document.querySelector("#root")!),
+  map = document.getElementById("world")!;
+function tone(f = 550, len = 0.1, vol = 0.05, delay = 0) {
+  if (s.sound) bell(f, len, vol, delay);
+}
+function chord() {
+  [392, 494, 587, 784, 988].forEach((n, i) => tone(n, 0.66, 0.065, i * 0.1));
+}
+function notify(t: string) {
+  msg = t;
+  msgTime = performance.now() + 3400;
+}
+function save() {
+  try {
+    localStorage.setItem("ccity4", JSON.stringify(s));
+  } catch {
+    notify("Storage full. Save unavailable.");
+  }
+}
+function money(n: number) {
+  return "£" + Math.round(n).toLocaleString("en-GB");
+}
+const num = (n: number) => Number(n.toPrecision(5)),
+  fmt = (n: number, u: string) =>
+    Math.abs(n) < 1e-11
+      ? "0 " + u
+      : Math.abs(n) >= 1e6
+        ? num(n / 1e6) + " M" + u
+        : Math.abs(n) >= 1000
+          ? num(n / 1000) + " k" + u
+          : Math.abs(n) < 0.000999
+            ? num(n * 1e6) + " µ" + u
+            : Math.abs(n) < 0.999
+              ? num(n * 1000) + " m" + u
+              : num(n) + " " + u;
+const unit: Record<string, string> = {
+  r: "Ω",
+  lamp: "Ω",
+  battery: "V",
+  gen: "V",
+  l: "mH",
+  c: "µF",
+  amp: "×",
+  rf: "×",
+  piezo: "ratio",
+};
+const value = (p: Part) =>
+  ["r", "lamp", "gen", "battery"].includes(p.k)
+    ? fmt(p.v, unit[p.k])
+    : num(p.v) + " " + unit[p.k];
+const selected = () => s.parts.find((x) => x.id === sel);
+function spend(n: number) {
+  if (s.money < n) {
+    notify(
+      "Need " + money(n - s.money) + " more. Salvage parts or collect income.",
+    );
+    return false;
+  }
+  s.money -= n;
+  return true;
+}
+function open(k = "") {
+  panel = panel === k ? "" : k;
+  start = tool = "";
+  if (panel !== "inspect") sel = -1;
+  hint = 0;
+  tone();
+  draw();
+}
+function choose(k: string) {
+  panel = "";
+  sel = -1;
+  start = "";
+  tool = k;
+  tone();
+  draw();
+}
+function inspect(id: number) {
+  sel = id;
+  tool = start = "";
+  panel = "inspect";
+  mode = selected()?.k === "sweep" ? "Sweep" : "Time";
+  graph();
+  tone();
+  draw();
+}
+function graph() {
+  let p = selected();
+  wave = [];
+  sweep = [];
+  if (!p) return;
+  let gen = ac.find((x) => x.k === "gen");
+  try {
+    if (gen && ac.includes(p)) {
+      for (let i = 0; i <= 100; i++) {
+        let f = 10 ** (i * 0.08),
+          d = solve(ac, f),
+          z = d[p.id].u;
+        let angle = ((arg(z) - arg(d[gen.id].u)) * 180) / Math.PI;
+        if (angle > 180) angle -= 360;
+        if (angle < -180) angle += 360;
+        sweep.push([Math.max(-80, 20 * Math.log10(mag(z) / gen.v)), angle]);
+      }
+    } else if (dc.includes(p)) {
+      let d: Data = {};
+      for (let i = 0; i <= 150; i++) {
+        d = solve(dc, 0, step / 30, d, event);
+        wave.push(d[p.id].u[0]);
+      }
+    }
+  } catch {}
+}
+function run(reset = false) {
+  if (reset) {
+    data = {};
+    phase = elapsed = 0;
+    let set = new Set<Part>();
+    for (let p of s.parts.filter((x) =>
+      ["gen", "amp", "rf", "piezo"].includes(x.k),
+    ))
+      island(s.parts, p).forEach((x) => set.add(x));
+    ac = s.parts.filter((p) => set.has(p));
+    dc = s.parts.filter((p) => !set.has(p));
+    let r = dc.find((p) => p.k === "r")?.v || 1000,
+      c = dc.find((p) => p.k === "c"),
+      l = dc.find((p) => p.k === "l");
+    let dynamic = c || l;
+    if (dynamic)
+      r = island(dc, dynamic).find((p) => ["r", "lamp"].includes(p.k))?.v || r;
+    step = c ? r * c.v * 1e-6 : l ? (l.v * 0.001) / r : 0.001;
+    scale = Math.max(
+      0.001,
+      ...s.parts
+        .filter((p) => ["gen", "battery"].includes(p.k))
+        .map((p) => p.v),
+      ...(!s.parts.length ? [9] : []),
+    );
+    world.rebuild(s.parts, s.land);
+    graph();
+  }
+  try {
+    err = "";
+    if (ac.some((p) => p.k === "battery"))
+      throw Error("Keep batteries and alternating sources on separate loops.");
+    if (reset || !Object.keys(data).length)
+      Object.assign(data, solve(ac, s.hz, 0, {}, event));
+    if (
+      reset ||
+      (elapsed < step * 20 && dc.some((p) => ["c", "l"].includes(p.k)))
+    )
+      Object.assign(data, solve(dc, 0, step / 120, data, event));
+  } catch (e: any) {
+    err = e.message;
+    data = {};
+  }
+}
+const total = (ps: Part[]) =>
+  ps.reduce((v, p) => v + cost[p.k] + (p.q ? 20 : 0), 0);
+function edit(ps: Part[], undo = false) {
+  if (!spend(total(ps) - total(s.parts))) return false;
+  if (!undo) {
+    history.push(s.parts);
+    if (history.length > 100) history.shift();
+    future = [];
+  }
+  s.parts = ps;
+  run(true);
+  save();
+  tone(820, 0.065);
+  tone(1230, 0.045, 0.025, 0.028);
+  return true;
+}
+function undo(redo = false) {
+  let a = redo ? future : history,
+    b = redo ? history : future;
+  if (!a.length) return;
+  let old = s.parts;
+  if (edit(a.at(-1)!, true)) {
+    a.pop();
+    b.push(old);
+    choose("");
+  }
+}
+function pick(node: string, id?: number, from?: string) {
+  if (tool === "erase") {
+    if (id != null) edit(s.parts.filter((p) => p.id !== id));
+    return;
+  }
+  if (!tool) {
+    if (id != null) inspect(id);
+    else open();
+    return;
+  }
+  if (
+    id != null &&
+    !from &&
+    !start &&
+    s.parts.find((p) => p.id === id)?.k === "wire" &&
+    tool !== "wire"
+  ) {
+    let w = s.parts.find((p) => p.id === id)!;
+    from = w.a;
+    node = w.b;
+  }
+  let a = from || start;
+  if (!a) {
+    start = node;
+    notify("Select an adjacent dot to place " + names[tool].toLowerCase());
+    tone();
+    return;
+  }
+  if (a === node) {
+    start = "";
+    return;
+  }
+  let ps = [...s.parts],
+    cur = point(a),
+    dest = point(node);
+  if (tool !== "wire" && cur.distanceTo(dest) > 1.01) {
+    notify("Parts fit between neighbouring dots.");
+    start = "";
+    return;
+  }
+  let serial = Date.now();
+  while (!cur.equals(dest)) {
+    let b = cur.clone();
+    if (b.x !== dest.x) b.x += Math.sign(dest.x - b.x);
+    else b.z += Math.sign(dest.z - b.z);
+    if (
+      [cur, b].some(
+        (x) => Math.abs(x.x - 0.5) > 1.5 + s.land || Math.abs(x.z) > 1 + s.land,
+      )
+    ) {
+      notify("Outside your plot. Expand with the land tool.");
+      start = "";
+      return;
+    }
+    let n = b.x + "," + b.z;
+    let old = ps.find(
+      (p) => (p.a === a && p.b === n) || (p.a === n && p.b === a),
+    );
+    if (old && old.k !== "wire" && tool !== "wire") {
+      notify("Salvage that component first.");
+      start = "";
+      return;
+    }
+    if (!old || tool !== "wire") {
+      ps = ps.filter((x) => x !== old);
+      ps.push({ k: tool, a, b: n, id: serial++, v: defaults[tool] });
+    }
+    cur = b;
+    a = n;
+  }
+  start = "";
+  if (edit(ps) && tool !== "wire") choose("");
+}
+const world = createWorld(map, pick);
+run(true);
+const reward = (j: number) => 150 + j * 50;
+function claim() {
+  if (!solution || s.done.includes(job)) return;
+  let bonus =
+    (solution.length <= 3 ? 25 : 0) +
+    (solution.reduce((a, p) => a + Math.max(0, data[p.id].power), 0) < 0.1
+      ? 20
+      : 0) +
+    (pred != null && Math.abs(pred - mag(data[solution[0].id].i) * 1000) < 0.02
+      ? 75
+      : 0);
+  if (solution.some((p) => p.q)) bonus += 15;
+  s.bonus = bonus;
+  pred = undefined;
+  s.money += reward(job) + bonus;
+  s.done.push(job);
+  s.stars++;
+  panel = "won";
+  end = job === 14;
+  chord();
+  save();
+  draw();
+}
+function research() {
+  if (!s.done.includes(s.level) || s.level === 14 || !spend(100)) return;
+  job = ++s.level;
+  hint = 0;
+  open("");
+  chord();
+  save();
+  notify("Research unlocked • " + jobs[job - 1][1]);
+}
+function exportCards() {
+  let rows = [
+    ["Front", "Back"],
+    ...jobs.slice(0, s.level).map((j) => [j[1], j[3] + " — " + j[6]]),
+  ];
+  let a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob(
+      [
+        rows
+          .map((row) =>
+            row.map((c) => '"' + c.replaceAll('"', '""') + '"').join(","),
+          )
+          .join("\r\n"),
+      ],
+      { type: "text/csv;charset=utf-8" },
+    ),
+  );
+  a.download = "Circuit City.csv";
+  a.click();
+}
+function field(
+  label: string,
+  v: number,
+  fn: (x: number) => void,
+  min = 0.000001,
+  max = 1e9,
+) {
+  return (
+    <label>
+      {label}
+      <input
+        key={label + v + sel}
+        type="number"
+        min={min}
+        max={max}
+        step="any"
+        defaultValue={v}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        onBlur={(e) => {
+          let x = +e.target.value;
+          if (x >= min && x <= max && x !== v) fn(x);
+          else e.target.value = String(v);
+        }}
+      />
+    </label>
+  );
+}
+function Chart({ p }: { p: Part }) {
+  let d = data[p.id];
+  if (!d) return null;
+  const signal = ac.includes(p),
+    sw = mode === "Sweep";
+  let series = signal
+    ? Array.from(
+        { length: 151 },
+        (_, i) => mag(d.u) * Math.cos((i / 150) * 4 * Math.PI + arg(d.u)),
+      )
+    : wave;
+  const max = Math.max(...series.map(Math.abs), 0.000001),
+    pts = (a: number[], f: (x: number) => number) =>
+      a.map((x, i) => (i / (a.length - 1)) * 280 + "," + f(x)).join(" ");
+  return (
+    <>
+      <div className="row">
+        <b>{sw ? "Frequency sweep" : "Oscilloscope"}</b>
+        {signal && (
+          <button onClick={() => (mode = sw ? "Time" : "Sweep")}>
+            {sw ? "Time" : "Sweep"}
+          </button>
+        )}
+      </div>
+      <div className="graph">
+        <small>
+          {sw
+            ? "Gain −80 to +40 decibels • Phase ±180°"
+            : fmt(max / 2, "V") + " per division"}
+        </small>
+        <svg viewBox="0 0 280 104">
+          {[0, 26, 52, 78, 104].map((y) => (
+            <path key={y} d={"M0 " + y + "h280"} stroke="#50636c" />
+          ))}
+          {Array.from({ length: 9 }, (_, i) => (
+            <path key={i} d={"M" + i * 35 + " 0v104"} stroke="#425762" />
+          ))}
+          <polyline
+            fill="none"
+            stroke="#67ebbe"
+            strokeWidth="2.4"
+            points={
+              sw
+                ? pts(
+                    sweep.map((a) => a[0]),
+                    (x) => ((40 - x) * 104) / 120,
+                  )
+                : pts(series, (x) => 52 - (52 * x) / max)
+            }
+          />
+          {sw ? (
+            <polyline
+              fill="none"
+              stroke="#ffa644"
+              strokeWidth="2"
+              points={pts(
+                sweep.map((a) => a[1]),
+                (x) => 52 - (x * 52) / 180,
+              )}
+            />
+          ) : (
+            <circle
+              fill="#fff5a8"
+              r="4"
+              cx={
+                signal
+                  ? (phase / (4 * Math.PI)) * 280
+                  : Math.min(280, (elapsed / step) * 56)
+              }
+              cy={
+                52 -
+                (52 *
+                  (signal ? mag(d.u) * Math.cos(phase + arg(d.u)) : d.u[0])) /
+                  max
+              }
+            />
+          )}
+        </svg>
+        <small>
+          {sw
+            ? "1 Hz　 100 Hz　10 kHz　1 MHz　100 MHz"
+            : "0  →  " +
+              fmt(signal ? 2 / s.hz : 5 * step, "s") +
+              "  ·  Voltage over time"}
+        </small>
+      </div>
+      {sw && (
+        <small>
+          Green shows voltage gain. Orange shows signed phase relative to the
+          first generator.
+        </small>
+      )}
+    </>
+  );
+}
+function lesson(n: number) {
+  let j = jobs[n - 1];
+  return (
+    <section>
+      <b>{j[1]}</b>
+      <CircuitSketch n={n} />
+      <div className="diagram">
+        <i /> <strong>{j[3]}</strong>
+        <i />
+      </div>
+      <p>{j[6]}</p>
+      <a
+        href={"https://www.allaboutcircuits.com/textbook/" + j[7]}
+        target="_blank"
+      >
+        All About Circuits ↗
+      </a>
+    </section>
+  );
+}
+function Inspector({ p }: { p: Part }) {
+  let d = data[p.id],
+    set = (props: Partial<Part>) =>
+      edit(s.parts.map((x) => (x === p ? { ...p, ...props } : x)));
+  let signal = ac.includes(p),
+    gen = ac.find((x) => x.k === "gen");
+  return (
+    <>
+      {d && (
+        <>
+          <div className="readings">
+            <div>
+              Voltage<b>{fmt(mag(d.u), "V")}</b>
+            </div>
+            <div>
+              Current<b>{fmt(mag(d.i), "A")}</b>
+            </div>
+            <div>
+              Power<b>{fmt(d.power, "W")}</b>
+            </div>
+          </div>
+          {signal && (
+            <small>
+              Peak values • {fmt(s.hz, "Hz")} •{" "}
+              {num((arg(d.u) * 180) / Math.PI)}°<br />
+              Root mean square {fmt(mag(d.u) / Math.SQRT2, "V")}{" "}
+              {gen && mag(d.u) > 0
+                ? " • " + num(20 * Math.log10(mag(d.u) / gen.v)) + " dB"
+                : ""}
+            </small>
+          )}
+          {p.k === "wire" && (
+            <p>
+              Node potential {fmt(d.a[0], "V")} relative to source return. Ideal
+              wire drop is zero.
+            </p>
+          )}
+        </>
+      )}
+      {p.v > 0 &&
+        field(
+          (
+            {
+              r: "Resistance",
+              lamp: "Load",
+              amp: "Gain",
+              rf: "Gain",
+              piezo: "Turns",
+              gen: "Peak voltage",
+              battery: "Voltage",
+              c: "Capacitance",
+              l: "Inductance",
+            } as any
+          )[p.k] +
+            " (" +
+            unit[p.k] +
+            ")",
+          p.v,
+          (v) => set({ v }),
+        )}
+      {p.k === "r" && (
+        <>
+          <input
+            type="range"
+            min="1"
+            max={Math.max(2000, p.v)}
+            value={p.v}
+            onChange={(e) => set({ v: +e.target.value })}
+          />
+          <button onClick={() => set({ q: !p.q })}>
+            {p.q ? "Precision • 0.1% drift ✓" : "Upgrade to precision • £20"}
+          </button>
+        </>
+      )}
+      {p.k === "gen" && (
+        <>
+          {field(
+            "Frequency (Hz)",
+            s.hz,
+            (v) => {
+              s.hz = v;
+              run(true);
+            },
+            0.01,
+            1e8,
+          )}
+          {field(
+            "Phase (°)",
+            p.phase || 0,
+            (v) => set({ phase: v }),
+            -360,
+            360,
+          )}
+          <small>
+            All generators share this frequency. Use separate loops for
+            batteries.
+          </small>
+        </>
+      )}
+      {["amp", "rf"].includes(p.k) && (
+        <button onClick={() => set({ inv: !p.inv })}>
+          {p.inv ? "Inverting" : "Non-inverting"} • Switch polarity
+        </button>
+      )}
+      <Chart p={p} />
+      {(signal || dc.some((x) => x.k === "c" || x.k === "l")) && (
+        <small>
+          Simulation speed ×{speed} ·{" "}
+          {fmt(signal ? 0.675 / s.hz : step / 2, "s")} per real second at ×1
+        </small>
+      )}
+      <div className="row">
+        <button onClick={() => run(true)}>Replay</button>
+        <button
+          onClick={() => {
+            edit(s.parts.filter((x) => x !== p));
+            open();
+          }}
+        >
+          Salvage {money(cost[p.k] + (p.q ? 20 : 0))}
+        </button>
+      </div>
+      <h3>Why it works</h3>
+      {lesson(
+        (
+          {
+            battery: 1,
+            r: 1,
+            wire: 3,
+            lamp: 1,
+            meter: 2,
+            scope: 6,
+            sweep: 9,
+            c: 4,
+            l: 5,
+            gen: 6,
+            amp: 12,
+            rf: 13,
+            piezo: 14,
+          } as any
+        )[p.k],
+      )}
+    </>
+  );
+}
+const orders = [
+  "Reading nook",
+  "Glasshouse",
+  "Night market",
+  "Beacon",
+  "Workshop",
+  "Lookout",
+  "Greenhouse",
+  "Harbour lights",
+];
+function order(i: number) {
+  let n = s.stars + i,
+    t = [5, 12, 15, 8, 6, 9, 4, 7][n % 8],
+    v = [9, 6, 12][n % 3],
+    load = 300;
+  let ready = s.parts.some(
+    (p) =>
+      p.k === "lamp" &&
+      p.v === load &&
+      data[p.id] &&
+      Math.abs(mag(data[p.id].i) * 1000 - t) < 0.01 &&
+      island(dc, p).some((x) => x.k === "battery" && x.v === v) &&
+      dc.includes(p),
+  );
+  return { t, v, load, ready, name: orders[n % 8], n };
+}
+function Sidebar() {
+  let p = selected(),
+    j = jobs[job - 1];
+  if (!panel) return null;
+  let title: Record<string, string> = {
+    inspect: p ? names[p.k] : "",
+    jobs: "Contracts",
+    research: "Research",
+    book: "Formula notebook",
+    land: "Expand plot",
+    parts: "Components",
+    settings: "Game settings",
+    hint: "Hints",
+    help: "Field guide",
+    clear: "Clear the board?",
+    predict: "Predict first",
+    rating: "City rating",
+  };
+  return (
+    <aside
+      className={"paper side " + (panel === "won" ? "celebrate" : "")}
+      key={panel}
+    >
+      <div className="row">
+        <h2>{title[panel] || "District complete!"}</h2>
+        <button aria-label="Close" onClick={() => open()}>
+          <X />
+        </button>
+      </div>
+      {panel === "inspect" && p && <Inspector p={p} />}
+      {panel === "won" && (
+        <>
+          <div className="confetti">
+            {Array.from({ length: 26 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: ((i * 61) % 100) + "%",
+                  animationDelay: i * 0.036 + "s",
+                  background: ["#e97441", "#f4bc24", "#15af96", "#6c8eef"][
+                    i % 4
+                  ],
+                }}
+              />
+            ))}
+          </div>
+          <div className="medal">
+            <Star size={50} fill="#ffe27a" />
+          </div>
+          <h2>{j[0]}</h2>
+          <p>
+            Contract {money(reward(job))} • Bonus {money(s.bonus)}
+          </p>
+          {end ? (
+            <>
+              <div className="beam">
+                <i />
+                <i />
+                <i />
+              </div>
+              <p>
+                Focus achieved! Your matched amplifier delivers 250 milliwatts
+                to the virtual transducer. This beam is illustrative. Keep
+                building and taking orders.
+              </p>
+            </>
+          ) : (
+            <button className="primary" onClick={() => open("research")}>
+              Explore research <ArrowRight />
+            </button>
+          )}
+        </>
+      )}
+      {panel === "jobs" && (
+        <>
+          <h3>Research contracts</h3>
+          {jobs.slice(0, s.level).map(([name], i) => (
+            <button
+              className="list"
+              key={i}
+              onClick={() => {
+                job = i + 1;
+                open();
+              }}
+            >
+              {i + 1}. {name}
+              {s.done.includes(i + 1) ? <Check /> : money(reward(i + 1))}
+            </button>
+          ))}
+          <h3>Customer orders</h3>
+          <small>
+            Choose one to refresh the board. Each order uses a 300 Ω lamp.
+          </small>
+          {[0, 1, 2].map((i) => {
+            let o = order(i);
+            return (
+              <section key={i}>
+                <b>{o.name}</b>
+                <p>
+                  {o.t} mA from {o.v} V • 300 Ω lamp
+                </p>
+                <button
+                  onClick={() => {
+                    if (o.ready) {
+                      s.money += 90;
+                      s.stars += i + 1;
+                      chord();
+                      notify("Order filled • +£90");
+                      save();
+                    } else
+                      notify(
+                        "Try " + num((o.v * 1000) / o.t - 300) + " Ω in series",
+                      );
+                  }}
+                >
+                  {o.ready ? "Collect £90" : "Show worked value"}
+                </button>
+              </section>
+            );
+          })}
+        </>
+      )}
+      {panel === "hint" && (
+        <>
+          <h3>{j[0]}</h3>
+          {j[2]}
+          {j
+            .slice(4, 5)
+            .concat(j[3], j[5])
+            .slice(0, hint + 1)
+            .map((x, i) => (
+              <section key={x}>
+                <b>{["Nudge", "Formula", "Worked step"][i]}</b>
+                <p>{x}</p>
+              </section>
+            ))}
+          {hint < 2 && (
+            <button className="primary" onClick={() => hint++}>
+              Next hint <ChevronRight />
+            </button>
+          )}
+        </>
+      )}
+      {panel === "predict" && (
+        <>
+          <p>
+            Predict the magnitude of source current in milliamps for your next
+            solution. Use peak current for a generator. Earn £75 within 0.02 mA.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              pred = Number(new FormData(e.currentTarget).get("guess"));
+              open();
+              notify("Prediction locked");
+            }}
+          >
+            <input name="guess" required type="number" step="any" min="0" />
+            <button className="primary">Lock prediction</button>
+          </form>
+        </>
+      )}
+      {panel === "research" && (
+        <>
+          <p>
+            Finish your current contract to research the next topic. Build
+            anywhere on your plot.
+          </p>
+          {jobs.map((x, i) => (
+            <button
+              key={i}
+              className="list"
+              disabled={
+                i > s.level || (i === s.level && !s.done.includes(s.level))
+              }
+              onClick={() => {
+                if (i === s.level) research();
+                else {
+                  job = i + 1;
+                  open();
+                }
+              }}
+            >
+              {i + 1}. {x[1]}{" "}
+              {s.done.includes(i + 1) ? (
+                <Check />
+              ) : i < s.level ? (
+                <ArrowRight />
+              ) : i === s.level ? (
+                "£100"
+              ) : (
+                <Lock size={16} />
+              )}
+            </button>
+          ))}
+        </>
+      )}
+      {panel === "book" && (
+        <>
+          <button className="primary" onClick={exportCards}>
+            Export Anki cards (.csv)
+          </button>
+          {jobs.slice(0, s.level).map((_, i) => (
+            <React.Fragment key={i}>{lesson(i + 1)}</React.Fragment>
+          ))}
+        </>
+      )}
+      {panel === "land" && (
+        <>
+          <p>
+            Your plot has {4 + s.land * 2} × {3 + s.land * 2} terminals. Expand
+            one row in every direction.
+          </p>
+          <button
+            className="primary"
+            disabled={s.land >= 7}
+            onClick={() => {
+              if (spend(200)) {
+                s.land++;
+                run(true);
+                world.control("zoom", 0.76);
+                save();
+                open();
+                chord();
+              }
+            }}
+          >
+            {s.land >= 7 ? "Maximum size" : "Expand for £200"}
+          </button>
+        </>
+      )}
+      {panel === "parts" &&
+        Object.keys(names).map((k) => (
+          <button
+            className="list"
+            key={k}
+            disabled={(unlock[k] || 1) > s.level}
+            onClick={() => choose(k)}
+          >
+            {names[k]}
+            {(unlock[k] || 1) > s.level
+              ? "Research " + unlock[k]
+              : money(cost[k])}
+          </button>
+        ))}
+      {panel === "rating" && (
+        <>
+          <h3>{s.stars} stars earned</h3>
+          <p>
+            {s.done.length} of 14 research contracts complete. Keep circuits
+            running to earn £5 each every 5 seconds. Every healthy lamp also
+            earns £2.
+          </p>
+          <p>
+            {live.length} supplied • {s.done.length - live.length} offline
+          </p>
+          <p>
+            Resistors and lamps over 0.5 watts overheat. Reduce current to
+            restore service.
+          </p>
+        </>
+      )}
+      {panel === "settings" && (
+        <>
+          {[
+            ["cycle", "Day and night"],
+            ["labels", "Value labels"],
+            ["sound", "Music and effects"],
+          ].map(([k, l]) => (
+            <button
+              key={k}
+              className="list"
+              onClick={() => {
+                (s as any)[k] = !(s as any)[k];
+                tone();
+                save();
+              }}
+            >
+              {l}
+              {(s as any)[k] ? "On" : "Off"}
+            </button>
+          ))}
+          <button className="list" onClick={() => open("help")}>
+            Field guide <HelpCircle />
+          </button>
+          <button className="list" onClick={() => open("clear")}>
+            Salvage all parts <Eraser />
+          </button>
+          <p>Autosaves in this browser.</p>
+        </>
+      )}
+      {panel === "clear" && (
+        <>
+          <p>
+            Return all parts to the shop for {money(total(s.parts))}. Keep land,
+            research and earnings.
+          </p>
+          <button
+            className="primary"
+            onClick={() => {
+              edit([]);
+              open();
+            }}
+          >
+            Clear and refund
+          </button>
+        </>
+      )}
+      {panel === "help" && (
+        <>
+          <h3>Make a loop</h3>
+          <p>
+            Click a component or its tag to inspect and tune it. Choose Wire and
+            drag between dots. Click an existing wire with a part selected to
+            insert it. The first terminal is positive on a source.
+          </p>
+          <p>
+            Drag with Select to pan. Scroll or pinch to zoom. Shift-drag to tilt
+            and rotate. Escape cancels. Space pauses. Use Command + Z to undo.
+          </p>
+          <h3>Follow the lights</h3>
+          <p>
+            Dots follow conventional current. Speed scales with current up to
+            the animation limit. Blue marks zero, purple negative and orange
+            positive voltage. Each isolated circuit has its own reference.
+          </p>
+          <p>
+            Click a component for a built-in scope. Place a meter, scope or
+            sweep between dots as an ideal probe. Keep battery circuits separate
+            from generator loops. Alternating signals use steady state. Edits
+            replay transients from zero.
+          </p>
+          <p>
+            Research opens new parts. Find optional customer orders under
+            Contracts. Salvage refunds the full price.
+          </p>
+        </>
+      )}
+    </aside>
+  );
+}
+function App() {
+  let j = jobs[job - 1],
+    done = s.done.includes(job),
+    lamp = s.parts.find((p) => p.k === "lamp"),
+    reading = lamp && data[lamp.id] ? mag(data[lamp.id].i) * 1000 : 0;
+  let progress = job === 1 ? Math.min(100, reading * 10) : solution ? 100 : 0;
+  let clock = (480 + Math.floor(s.day * 4)) % 1440;
+  const button = (
+    name: string,
+    icon: React.ReactNode,
+    fn: () => void,
+    active = false,
+  ) => (
+    <button
+      key={name}
+      title={name}
+      aria-label={name}
+      className={active ? "active" : ""}
+      onClick={fn}
+    >
+      {icon}
+    </button>
+  );
+  return (
+    <>
+      {s.labels &&
+        s.parts.map((p) => {
+          if (p.k === "wire") return null;
+          let d = data[p.id],
+            over = d && ["lamp", "r"].includes(p.k) && d.power > 0.5,
+            bad =
+              p.k === "rf" &&
+              d &&
+              d.power < 0 &&
+              Math.abs(mag(d.u) / mag(d.i) - 50) > 1;
+          return (
+            <button
+              id={"tag" + p.id}
+              key={p.id}
+              onClick={() => inspect(p.id)}
+              className={"tag " + (over ? "hot" : "")}
+            >
+              {over && <i className="smoke" />}
+              {bad && <i className="heat" />}
+              <em
+                style={{
+                  background:
+                    p.k === "lamp"
+                      ? "#f4ac25"
+                      : p.k === "r"
+                        ? "#ec8254"
+                        : "#20bca2",
+                }}
+              />
+              {over ? "Hot! " : ""}
+              {p.k === "lamp" && d
+                ? fmt(mag(d.i), "A")
+                : p.v
+                  ? value(p)
+                  : d
+                    ? fmt(mag(d.u), "V")
+                    : names[p.k]}
+            </button>
+          );
+        })}
+      <header>
+        <div className="hud brand">
+          <div className="logo">
+            <Zap fill="#ffdc57" />
+          </div>
+          Circuit City
+        </div>
+        <div className="hud funds">
+          <Coins color="#ffcf56" />
+          {money(s.money)}
+          <small>+{money(rate)}/5s</small>
+          <hr />
+          {button(
+            "City rating",
+            <>
+              <Star fill="#ffcd51" color="#ffcd51" />
+              {s.stars}
+            </>,
+            () => open("rating"),
+          )}
+        </div>
+        <div className="grow" />
+        <div className="hud clock">
+          {night > 0.45 ? <Moon /> : <Sun color="#ffcd54" fill="#ffcd54" />} Day{" "}
+          {1 + Math.floor(s.day / 360)}{" "}
+          <span>
+            {String(Math.floor(clock / 60)).padStart(2, "0")}:
+            {String(clock % 60).padStart(2, "0")}
+          </span>
+          <hr />
+          {button(
+            "Pause",
+            <Pause fill="currentColor" />,
+            () => (speed = 0),
+            speed === 0,
+          )}
+          {button(
+            "Play",
+            <Play fill="currentColor" />,
+            () => (speed = 1),
+            speed === 1,
+          )}
+          {button(
+            "Fast",
+            <FastForward fill="currentColor" />,
+            () => (speed = 3),
+            speed === 3,
+          )}
+        </div>
+        <div className="hud options">
+          {button("Sound", s.sound ? <Volume2 /> : <VolumeX />, () => {
+            s.sound = !s.sound;
+            tone();
+            save();
+          })}
+          {button("Settings", <Settings />, () => open("settings"))}
+        </div>
+      </header>
+      <div className="paper contract">
+        <button className="heading" onClick={() => open("jobs")}>
+          <ClipboardList size={19} />
+          Active contract
+          <ChevronRight size={19} />
+        </button>
+        <div className="row">
+          <h2>{j[0]}</h2>
+          <b className="reward">+{money(reward(job))}</b>
+        </div>
+        <p>{j[2]}</p>
+        {job === 1 && !done && (
+          <>
+            <div className="bar">
+              <div style={{ width: progress + "%" }} />
+            </div>
+            <div className="row">
+              <b>{num(reading)} mA</b>
+              <span>10 mA</span>
+            </div>
+          </>
+        )}
+        {done ? (
+          <button className="primary" onClick={() => open("research")}>
+            <Check /> Research
+          </button>
+        ) : solution ? (
+          <button className="primary" onClick={claim}>
+            Collect {money(reward(job))} <ArrowRight />
+          </button>
+        ) : (
+          <div className="foot">
+            <button onClick={() => open("hint")}>
+              <Lightbulb size={17} />
+              Hint
+            </button>
+            <button onClick={() => open("predict")} disabled={pred != null}>
+              {pred == null ? "Predict +£75" : "Locked"}
+            </button>
+          </div>
+        )}
+      </div>
+      <Sidebar />
+      <div className="hud camera">
+        {button("Zoom in", <Plus />, () => world.control("zoom", 1.18))}
+        {button("Zoom out", <Minus />, () => world.control("zoom", 0.85))}
+        <hr />
+        {button("Rotate", <RotateCw />, () =>
+          world.control("turn", Math.PI / 4),
+        )}
+        {button("Change angle", <Layers />, () => world.control("tilt", 0.18))}
+        {button("Reset view", <Scan />, () => world.control("home"))}
+      </div>
+      <div className="hud voltage">
+        <div>
+          <Zap size={15} /> Voltage
+        </div>
+        <i />
+        <div>
+          0 V<span>{fmt(scale, "V")}</span>
+        </div>
+      </div>
+      <footer>
+        <div className="hud library">
+          {button("Research", <FlaskConical />, () => open("research"))}
+          {button("Notebook", <BookOpen />, () => open("book"))}
+          {button("Expand plot", <MapIcon />, () => open("land"))}
+        </div>
+        <div className="paper dock">
+          {["", "wire", "battery", "r", "lamp", "meter", "parts", "erase"].map(
+            (k, i) => (
+              <button
+                key={k}
+                title={names[k] ? names[k] + " • " + money(cost[k]) : undefined}
+                className={tool === k ? "chosen" : ""}
+                onClick={() => (k === "parts" ? open(k) : choose(k))}
+              >
+                {i === 0 ? (
+                  <MousePointer2 fill="white" />
+                ) : i === 6 ? (
+                  <Grid2x2 />
+                ) : i === 7 ? (
+                  <Eraser color="#d4744f" />
+                ) : (
+                  <img draggable={false} src={world.icons[k]} />
+                )}
+                <span>
+                  {names[k] ||
+                    ["Select", "", "", "", "", "", "More", "Erase"][i]}
+                </span>
+              </button>
+            ),
+          )}
+        </div>
+        <div className="hud library right">
+          {button("Undo", <Undo2 />, () => undo())}
+          {button("Redo", <Redo2 />, () => undo(true))}
+          {button("Field guide", <HelpCircle />, () => open("help"))}
+        </div>
+      </footer>
+      {(err || now < msgTime || tool || event || !speed) && (
+        <div className="hud toast">
+          {err ||
+            (now < msgTime
+              ? msg
+              : tool
+                ? tool === "erase"
+                  ? "Click to salvage • Esc to exit"
+                  : names[tool] +
+                    " " +
+                    money(cost[tool]) +
+                    " • Drag between dots • Esc to exit"
+                : event || "Paused")}
+        </div>
+      )}
+    </>
+  );
+}
+function draw() {
+  map.dataset.build = tool && tool !== "erase" ? tool : "";
+  root.render(<App />);
+}
+addEventListener("keydown", (e) => {
+  if ((e.target as HTMLElement).tagName === "INPUT") return;
+  if (e.key === "Escape") choose("");
+  if (e.code === "Space") {
+    e.preventDefault();
+    speed = speed ? 0 : 1;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key === "z") {
+    e.preventDefault();
+    undo(e.shiftKey);
+  }
+});
+let last = performance.now(),
+  lastUI = 0,
+  music = 0,
+  note = 0;
+let transientAccumulator = 0;
+function loop(t: number) {
+  now = t;
+  let dt = Math.min(0.08, (t - last) / 1000) * speed;
+  last = t;
+  time += dt;
+  s.day += dt;
+  if (dt && elapsed < step * 20) {
+    transientAccumulator += dt * 60;
+    while (transientAccumulator >= 1) {
+      run();
+      elapsed += step / 120;
+      transientAccumulator--;
+    }
+  }
+  phase = (phase + dt * Math.PI * 1.35) % (Math.PI * 4);
+  night = s.cycle
+    ? Math.max(
+        0,
+        Math.min(1, (-Math.cos(((s.day - 60) * Math.PI) / 180) - 0.05) * 2),
+      )
+    : 0;
+  if (time > nextEvent) {
+    event = Math.random() < 0.5 ? "Heatwave" : "Surge";
+    eventTime = time + 18;
+    nextEvent = time + 125 + Math.random() * 90;
+    run(true);
+    notify(
+      event === "Surge"
+        ? "Surge • Battery voltage +10%"
+        : "Heatwave • Resistance +5%",
+    );
+  }
+  if (event && time > eventTime) {
+    event = "";
+    run(true);
+  }
+  updateAudio(s.sound, !!speed, ac.length ? s.hz : 0, night);
+  if (t - lastUI > 100) {
+    lastUI = t;
+    solution = check(job, s.parts, data, s.hz);
+    live = s.done.filter((n) => check(n, s.parts, data, s.hz));
+    rate =
+      5 * live.length +
+      2 *
+        s.parts.filter(
+          (p) =>
+            p.k === "lamp" &&
+            data[p.id]?.power > 0.001 &&
+            data[p.id].power <= 0.5,
+        ).length;
+    if (time - lastPay >= 5) {
+      s.money += rate;
+      lastPay = time;
+    }
+    if (time - lastSave > 3) {
+      save();
+      lastSave = time;
+    }
+    draw();
+  }
+  world.frame(data, phase, dt, night, sel, start, scale);
+  requestAnimationFrame(loop);
+}
+addEventListener("pagehide", save);
+draw();
+requestAnimationFrame(loop);
