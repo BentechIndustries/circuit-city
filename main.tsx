@@ -115,6 +115,12 @@ function tone(f = 550, len = 0.1, vol = 0.05, delay = 0) {
   if (s.sound) bell(f, len, vol, delay);
 }
 function chord() {
+  if (!s.sound) return;
+  const cue = new Audio("/complete.mp3");
+  cue.volume = 0.45;
+  cue.play().catch(() => synthChord());
+}
+function synthChord() {
   [392, 494, 587, 784, 988].forEach((n, i) => tone(n, 0.66, 0.065, i * 0.1));
 }
 function notify(t: string) {
@@ -1127,7 +1133,7 @@ function App() {
                       ? "#f4ac25"
                       : p.k === "r"
                         ? "#ec8254"
-                        : "#20bca2",
+                        : "#72bfff",
                 }}
               />
               {over ? "Hot! " : ""}

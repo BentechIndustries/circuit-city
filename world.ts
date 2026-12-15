@@ -1,14 +1,15 @@
+import { substrate, plot } from "./board";
 import { CanvasBoard } from "./fallback";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { voltageColour, mag, arg, type Part, type Data } from "./sim";
 const V = T.Vector3,
   pi = Math.PI;
-const dark = 0x20354a,
+const dark = 0x222a38,
   metal = 0xa9c5ce,
-  gold = 0xf8a337,
+  gold = 0xc98144,
   white = 0xfff5d9,
-  green = 0x10b29d;
+  green = 0x627896;
 const materials = new Map<any, T.Material>(),
   shapes = new Map<string, T.BufferGeometry>();
 function mesh(
@@ -19,18 +20,21 @@ function mesh(
   y: number,
   z: number,
 ) {
-  if (!materials.has(c))
+  if (!c.isMaterial && !materials.has(c))
     materials.set(
       c,
       c.isMaterial
         ? c
         : new T.MeshStandardMaterial({
             color: c,
-            roughness: 0.72,
-            flatShading: true,
+            roughness: [metal, gold, 0x566579, 0x36465c].includes(c)
+              ? 0.31
+              : 0.64,
+            metalness: [metal, gold].includes(c) ? 0.24 : 0.04,
+            flatShading: false,
           }),
     );
-  let m = new T.Mesh(geo, materials.get(c));
+  let m = new T.Mesh(geo, c.isMaterial ? c : materials.get(c));
   m.position.set(x, y, z);
   g.add(m);
   m.castShadow = m.receiveShadow = true;
@@ -124,25 +128,30 @@ function part(p: Part) {
   let lamp = new T.MeshBasicMaterial({ color: 0xffe577 }),
     shine = glow(g, 0xffae23, 0, 0.49, 0, 1.25);
   shine.visible = k === "lamp";
-  const line = new T.MeshStandardMaterial({ color: gold, emissive: 0x712600 });
+  const line = new T.MeshStandardMaterial({ color: gold, emissive: 0x281a0d });
   for (let s of [-1, 1]) {
     let x = 0.5 * s;
     cyl(g, dark, x, 0.035, 0, 0.082, 0.06);
     cyl(g, 0xd58940, x, 0.069, 0, 0.068, 0.024);
     cyl(g, white, x, 0.083, 0, 0.037, 0.01);
-    box(g, dark, x / 2, 0.039, 0, 0.5, 0.069, 0.115, 0.023);
-    box(g, line, x / 2, 0.072, 0, 0.505, 0.045, 0.088, 0.02).name =
+    box(g, dark, x / 2, 0.039, 0, 0.5, 0.069, 0.097, 0.012);
+    box(g, line, x / 2, 0.072, 0, 0.505, 0.032, 0.057, 0.009).name =
       s < 0 ? "a" : "b";
   }
   if (k === "r") {
+    for (let sign of [-1, 1]) {
+      box(g, dark, sign * 0.245, 0.047, 0, 0.127, 0.085, 0.31, 0.012);
+      for (let z of [-0.13, 0.13])
+        cyl(g, metal, sign * 0.245, 0.089, z, 0.018, 0.014);
+    }
     cyl(g, metal, 0, 0.158, 0, 0.03, 0.85).rotation.z = pi / 2;
     for (let s of [-1, 1]) {
       cyl(g, metal, s * 0.415, 0.117, 0, 0.03, 0.093);
       orb(g, metal, s * 0.415, 0.158, 0, 0.03);
     }
-    cyl(g, 0xf5cc8c, 0, 0.16, 0, 0.122, 0.61).rotation.z = pi / 2;
+    cyl(g, 0xd1b99c, 0, 0.16, 0, 0.122, 0.61).rotation.z = pi / 2;
     for (let x of [-0.259, 0.259])
-      cyl(g, 0xf8d69f, x, 0.16, 0, 0.137, 0.105).rotation.z = pi / 2;
+      cyl(g, 0xe4ceb6, x, 0.16, 0, 0.137, 0.105).rotation.z = pi / 2;
     const colors = [
       0x191925, 0x762f23, 0xe34225, 0xff751b, 0xfec831, 0x19a365, 0x1361b2,
       0x893e9c, 0x888888, 0xffffff,
@@ -183,6 +192,33 @@ function part(p: Part) {
     box(g, metal, 0, 0.158, 0, 0.69, 0.045, 0.51, 0.023);
     for (let x of [-0.29, 0.29])
       for (let z of [-0.2, 0.2]) cyl(g, dark, x, 0.185, z, 0.019, 0.015);
+    // Glazed service level built into the component footing.
+    for (let sign of [-1, 1]) {
+      box(g, 0x121d29, 0, 0.099, sign * 0.286, 0.62, 0.065, 0.006);
+      for (let i = 0; i < 10; i++)
+        box(
+          g,
+          (i + sign) % 3 === 0 ? 0xffce80 : 0x526879,
+          (i - 4.5) * 0.059,
+          0.101,
+          sign * 0.291,
+          0.041,
+          0.034,
+          0.006,
+        );
+      for (let i = 0; i < 6; i++)
+        box(
+          g,
+          i % 3 === 0 ? 0xffdd95 : 0x516477,
+          sign * 0.375,
+          0.1,
+          (i - 2.5) * 0.072,
+          0.008,
+          0.043,
+          0.049,
+        );
+      box(g, 0x8794a2, 0, 0.14, sign * 0.28, 0.72, 0.014, 0.035);
+    }
     if (k === "lamp") {
       for (let i = 0; i < 5; i++)
         cyl(
@@ -194,6 +230,18 @@ function part(p: Part) {
           0.204 - i * 0.013,
           0.045,
         );
+      for (let j = 0; j < 12; j++) {
+        let a = (j * pi) / 6;
+        cyl(
+          g,
+          metal,
+          0.18 * Math.cos(a),
+          0.275,
+          0.18 * Math.sin(a),
+          0.009,
+          0.17,
+        );
+      }
       cyl(g, lamp, 0, 0.408, 0, 0.127, 0.16, 0.21);
       orb(g, lamp, 0, 0.61, 0, 0.242);
       let glass = new T.MeshPhongMaterial({
@@ -215,7 +263,21 @@ function part(p: Part) {
       for (let s of [-1, 1]) {
         let x = s * 0.158;
         cyl(g, dark, x, 0.435, 0, 0.156, 0.51);
-        cyl(g, s === -1 ? 0x14af9e : 0x149595, x, 0.442, 0, 0.158, 0.38);
+        cyl(g, s === -1 ? 0x566579 : 0x36465c, x, 0.442, 0, 0.158, 0.38);
+        for (let y of [0.253, 0.287, 0.59, 0.626])
+          cyl(g, 0x9099a0, x, y, 0, 0.16, 0.009);
+        for (let i = 0; i < 10; i++) {
+          let a = (i * pi) / 5;
+          cyl(
+            g,
+            metal,
+            x + 0.125 * Math.cos(a),
+            0.758,
+            0.125 * Math.sin(a),
+            0.008,
+            0.024,
+          );
+        }
         cyl(g, gold, x, 0.678, 0, 0.16, 0.11);
         cyl(g, white, x, 0.738, 0, 0.126, 0.016);
         cyl(g, metal, x, 0.767, 0, 0.073, 0.052);
@@ -284,229 +346,35 @@ export const point = (s: string) => {
   return new V(x, 0, z);
 };
 function landscape(scene: T.Scene, land: number) {
-  let group = new T.Group();
+  const group = new T.Group();
   scene.add(group);
-  let seed = 725,
-    rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const batches = new Map<
-    string,
-    { geo: T.BufferGeometry; mat: T.Material; ms: T.Matrix4[]; cs: T.Color[] }
-  >();
-  const cube = new T.BoxGeometry(),
-    stone = new T.DodecahedronGeometry(),
-    cone = new T.CylinderGeometry(0.06, 1, 1, 8),
-    trunk = new T.CylinderGeometry(1, 1, 1, 7),
-    plane = new T.PlaneGeometry();
-  let shadow = new T.MeshBasicMaterial({
-    map: blur,
-    transparent: true,
-    opacity: 0.32,
-    color: 0x183524,
-    depthWrite: false,
-  });
-  let mat = new T.MeshStandardMaterial({ flatShading: true });
-  function add(
-    geo: T.BufferGeometry,
-    c: number,
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    d: number,
-    rot = 0,
-    material: T.Material = mat,
-  ) {
-    let key = geo.uuid + material.uuid;
-    if (!batches.has(key))
-      batches.set(key, { geo, mat: material, ms: [], cs: [] });
-    let b = batches.get(key)!;
-    b.ms.push(
-      new T.Matrix4().compose(
-        new V(x, y, z),
-        new T.Quaternion().setFromEuler(
-          new T.Euler(geo === plane ? -pi / 2 : 0, rot, 0),
-        ),
-        new V(w, h, d),
-      ),
-    );
-    b.cs.push(new T.Color(c));
-  }
-  let cv = document.createElement("canvas");
-  cv.width = cv.height = 1024;
-  let ctx = cv.getContext("2d")!;
-  ctx.fillStyle = "#96c968";
-  ctx.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 45000; i++) {
-    ctx.fillStyle =
-      rand() > 0.5 ? "rgba(228,243,119,.088)" : "rgba(37,111,65,.068)";
-    let r = i < 500 ? rand() * 90 : i < 3800 ? rand() * 20 : rand() * 3;
-    ctx.beginPath();
-    ctx.arc(rand() * 1024, rand() * 1024, r, 0, pi * 2);
-    ctx.fill();
-  }
-  let tx = new T.CanvasTexture(cv);
-  tx.colorSpace = T.SRGBColorSpace;
-  tx.wrapS = tx.wrapT = T.RepeatWrapping;
-  tx.repeat.set(9, 9);
-  let ground = mesh(
-    group,
-    new T.PlaneGeometry(54, 54),
-    new T.MeshStandardMaterial({ map: tx }),
-    0,
-    -0.006,
-    0,
-  );
-  ground.rotation.x = -pi / 2;
-  ground.castShadow = false;
-  const river = (z: number) =>
-    3.54 + land + 0.54 * Math.sin(z * 1.1 + 0.4) + 0.19 * Math.sin(z * 2.2);
-  let banks = [-0.15, -0.08, 0, 0.07, 0.17, 0.85, 0.95, 1, 1.08, 1.15],
-    ys = [0.001, 0.028, 0.033, 0.009, 0.009, 0.009, 0.009, 0.033, 0.028, 0.001];
-  for (let i = 0; i < banks.length - 1; i++) {
-    let verts: number[] = [],
-      idx: number[] = [];
-    for (let t = 0; t < 301; t++) {
-      let z = t / 10 - 15;
-      for (let j of [i, i + 1])
-        verts.push(
-          river(z) + banks[j] + (j < 4 ? -0.028 : 0.028) * Math.sin(z * 17),
-          ys[j],
-          z,
-        );
-      let a = t * 2;
-      if (t) idx.push(a - 2, a, a - 1, a, a + 1, a - 1);
-    }
-    let geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    mesh(
+  let surface = new T.CanvasTexture(substrate());
+  surface.colorSpace = T.SRGBColorSpace;
+  surface.wrapS = surface.wrapT = T.RepeatWrapping;
+  surface.repeat.set(9, 9);
+  surface.anisotropy = 4;
+  let outline = new T.CanvasTexture(plot(land));
+  outline.colorSpace = T.SRGBColorSpace;
+  outline.anisotropy = 4;
+  for (let [tex, w, h, y] of [
+    [surface, 72, 72, -0.004],
+    [outline, 4 + 2 * land, 3 + 2 * land, 0],
+  ] as const) {
+    let m = mesh(
       group,
-      geo,
-      [
-        0x92be60, 0xe4d291, 0xaf9266, 0x64d5cb, 0x33b6c2, 0x64d5cb, 0xaf9266,
-        0xe4d291, 0x92be60,
-      ][i],
-      0,
-      0,
+      new T.PlaneGeometry(w, h),
+      new T.MeshStandardMaterial({
+        map: tex,
+        transparent: y === 0,
+        roughness: 0.68,
+        metalness: 0.12,
+      }),
+      0.5,
+      y,
       0,
     );
-  }
-  for (let i = 0; i < 260; i++) {
-    let z = rand() * 20 - 10;
-    add(
-      cube,
-      0xa6efe0,
-      river(z) + 0.15 + rand() * 0.68,
-      0.012,
-      z,
-      0.024 + rand() * 0.1,
-      0.004,
-      0.009,
-    );
-  }
-  for (let i = 0; i < 4200; i++) {
-    let x = rand() * 24 - 12,
-      z = rand() * 24 - 12,
-      s = 0.12 + rand() ** 2 * 0.52,
-      b = x - river(z);
-    if (b > 0 && b < 1) continue;
-    let inside = Math.abs(x - 0.5) < 1.93 + land && Math.abs(z) < 1.58 + land;
-    if (
-      !inside &&
-      i < 2100 &&
-      Math.sin(x * 4 + z) + Math.cos(z * 4 - x) > -0.6 &&
-      Math.abs(b - 0.5) > 0.63
-    ) {
-      add(plane, 0xffffff, x, 0.004, z, s * 1.4, s * 1.4, 1, 0, shadow);
-      add(trunk, 0x825537, x, 0.16 * s, z, 0.058 * s, 0.35 * s, 0.058 * s);
-      let c = [0x278259, 0x18725a, 0x419451, 0x3d935f, 0x298969][i % 5];
-      for (let j = 0; j < 3; j++)
-        add(
-          cone,
-          new T.Color(c).multiplyScalar(1 + j * 0.2).getHex(),
-          x,
-          (0.38 + j * 0.22) * s,
-          z,
-          (0.36 - j * 0.057) * s,
-          s * 0.56,
-          (0.36 - j * 0.057) * s,
-          rand() * 4,
-        );
-    } else if (!inside && i % 4 === 0) {
-      add(
-        stone,
-        i % 3 ? 0xaeb4a2 : 0x838e86,
-        x,
-        0.04 * s,
-        z,
-        s * 0.34,
-        s * 0.28,
-        s * 0.27,
-        rand() * 4,
-      );
-    } else
-      for (let j = 0; j < 5; j++) {
-        let a = x + rand() * 0.16,
-          h = z + rand() * 0.15;
-        add(cone, 0x79af46, a, 0.016, h, 0.012, 0.055, 0.012);
-        if (i % 3 === 0)
-          add(
-            stone,
-            j % 3 ? 0xfffacd : 0xffba30,
-            a,
-            0.047,
-            h,
-            0.014,
-            0.012,
-            0.014,
-          );
-      }
-  }
-  for (let { geo, mat, ms, cs } of batches.values()) {
-    let inst = new T.InstancedMesh(geo, mat, ms.length);
-    ms.forEach((m, i) => {
-      inst.setMatrixAt(i, m);
-      inst.setColorAt(i, cs[i]);
-    });
-    inst.castShadow = mat !== shadow;
-    inst.receiveShadow = true;
-    group.add(inst);
-  }
-  const grid = new T.MeshBasicMaterial({
-    color: 0xf6ffdb,
-    transparent: true,
-    opacity: 0.28,
-  });
-  for (let i = -1 - land; i <= 2 + land; i++)
-    box(group, grid, i, 0.004, 0, 0.007, 0.002, 2.82 + 2 * land);
-  for (let i = -1 - land; i <= 1 + land; i++)
-    box(group, grid, 0.5, 0.004, i, 3.82 + 2 * land, 0.002, 0.007);
-  for (let i = -1 - land; i <= 2 + land; i++)
-    for (let j = -1 - land; j <= 1 + land; j++)
-      cyl(group, white, i, 0.006, j, 0.021, 0.006);
-  for (let [x, z, dx, dz] of [
-    [-1.44 - land, -1.44 - land, 3.88 + 2 * land, 0],
-    [-1.44 - land, 1.44 + land, 3.88 + 2 * land, 0],
-    [-1.44 - land, -1.44 - land, 0, 2.88 + 2 * land],
-    [2.44 + land, -1.44 - land, 0, 2.88 + 2 * land],
-  ]) {
-    let n = Math.round((dx + dz) * 7);
-    for (let i = 0; i < n; i++)
-      addDotted(x + (dx * i) / n, z + (dz * i) / n, dx, dz);
-  }
-  function addDotted(x: number, z: number, dx: number, dz: number) {
-    box(
-      group,
-      grid,
-      x,
-      0.008,
-      z,
-      dx ? 0.086 : 0.012,
-      0.002,
-      dz ? 0.086 : 0.012,
-    );
+    m.rotation.x = -pi / 2;
+    m.castShadow = false;
   }
   return group;
 }
@@ -527,9 +395,9 @@ export function createWorld(
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8));
   const icons: Record<string, string> = {};
   let iconCam = new T.OrthographicCamera(-0.61, 0.61, 0.61, -0.61, 0.01, 20);
-  let sun = new T.DirectionalLight(0xffefd3, 2.15),
-    sky = new T.HemisphereLight(0xfffeff, 0xffecd4, 1.68);
-  sun.position.set(-5, 9, 4);
+  let sun = new T.DirectionalLight(0xffedd5, 2.15),
+    sky = new T.HemisphereLight(0xfffeff, 0xb1c0d9, 1.68);
+  sun.position.set(-7, 6, 3);
   scene.add(sun, sky);
   renderer.setSize(100, 100);
   for (let k of [
@@ -569,8 +437,8 @@ export function createWorld(
   sun.shadow.normalBias = 0.006;
   sun.shadow.bias = -0.00022;
   renderer.shadowMap.autoUpdate = false;
-  let yaw = 0.41,
-    tilt = 0.89,
+  let yaw = 0.49,
+    tilt = 0.71,
     zoom = 1,
     target = new V(0.5, 0, 0),
     land = -1,
@@ -609,7 +477,7 @@ export function createWorld(
     floor = new T.Plane(new V(0, 1, 0), 0);
   function camera() {
     let aspect = innerWidth / innerHeight,
-      w = Math.max(7.2, 4.65 * aspect) / zoom;
+      w = Math.max(6.7, 4.24 * aspect) / zoom;
     if (innerWidth < 750) w = 6.3 / zoom;
     cam.left = -w / 2;
     cam.right = w / 2;
@@ -635,8 +503,8 @@ export function createWorld(
   resize();
   function control(key: string, n = 1) {
     if (key === "home") {
-      yaw = 0.41;
-      tilt = 0.89;
+      yaw = 0.49;
+      tilt = 0.71;
       zoom = 1;
       target.set(0.5, 0, 0);
     }
@@ -749,6 +617,41 @@ export function createWorld(
             dot.name = "traffic";
             glow(dot, 0xffe499, 0, 0, 0, 6);
           }
+        if (p.k !== "wire") {
+          const pad = new T.Mesh(
+            new T.PlaneGeometry(1.52, 1.17),
+            new T.MeshBasicMaterial({
+              color: 0x050812,
+              map: blur,
+              depthWrite: false,
+              transparent: true,
+              opacity: 0.86,
+            }),
+          );
+          pad.rotation.x = -pi / 2;
+          pad.position.y = 0.002;
+          pad.name = "shadow";
+          pad.raycast = () => {};
+          g.add(pad);
+          if (p.k === "lamp") {
+            const light = new T.Mesh(
+              new T.PlaneGeometry(2, 2),
+              new T.MeshBasicMaterial({
+                color: 0xffad47,
+                map: blur,
+                depthWrite: false,
+                transparent: true,
+                opacity: 0.4,
+                blending: T.AdditiveBlending,
+              }),
+            );
+            light.name = "spill";
+            light.rotation.x = -pi / 2;
+            light.position.y = 0.003;
+            light.raycast = () => {};
+            g.add(light);
+          }
+        }
         scene.add(g);
         models.set(p.id, g);
       }
@@ -796,7 +699,7 @@ export function createWorld(
           m.material.color.setHex(voltageColour(v, scale));
           m.material.emissive
             .copy(m.material.color)
-            .multiplyScalar(0.28 + night * 0.6);
+            .multiplyScalar(0.19 + night * 0.55);
         }
         if (m.name === "water") {
           m.scale.y =
@@ -805,11 +708,16 @@ export function createWorld(
         }
         if (p.k === "lamp") {
           const light = d ? Math.min(1, d.power / 0.019) : 0;
+          if (m.name === "shadow") continue;
+          if (m.name === "spill") {
+            m.material.opacity = light * (0.21 + night * 0.39);
+            continue;
+          }
           if (m.isSprite) m.material.opacity = light * 0.85;
           if (m.material?.isMeshBasicMaterial)
             m.material.color
               .set(0x778992)
-              .lerp(new T.Color(0xffef86), Math.max(0, light));
+              .lerp(new T.Color(0xffe4a7), Math.max(0, light));
         }
       }
       let label = document.getElementById("tag" + p.id);

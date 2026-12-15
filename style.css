@@ -741,3 +741,129 @@ a {
     transform: translateY(460px) rotate(480deg);
   }
 }
+/* Brushed slate control panels */
+:root {
+  --teal: #176baf;
+  --paper: #f3f6fa;
+  --shadow: 0 3px 12px #060b1670;
+  color: #243548;
+  font-weight: 600;
+}
+body {
+  background: #2a3543;
+}
+.hud,
+.dock {
+  background: linear-gradient(175deg, #283545f7, #141c28fa);
+  color: #e8f0fa;
+  border: 1px solid #7d92ad6e;
+  box-shadow:
+    0 5px 20px #0308135e,
+    inset 0 1px #ffffff12;
+  border-radius: 10px;
+}
+button,
+.logo,
+.hud button,
+.dock button {
+  border-radius: 6px;
+}
+.hud button:hover,
+.dock button:hover {
+  background: #415770;
+}
+.hud .active,
+.dock .chosen,
+.logo {
+  background: linear-gradient(#349ade, #1465aa);
+  box-shadow:
+    inset 0 1px #86cdf3,
+    0 1px 3px #101b26;
+}
+.logo {
+  transform: none;
+}
+.funds small {
+  color: #8ed2ff;
+}
+.brand {
+  letter-spacing: -0.7px;
+}
+.contract,
+.side {
+  border-radius: 10px;
+}
+.contract {
+  background: linear-gradient(135deg, #263344f5, #171f2cf5);
+  color: #fff;
+  border-color: #7c92ac89;
+  backdrop-filter: blur(14px);
+  padding: 17px;
+}
+.contract p {
+  color: #d5e0ec;
+}
+.contract .heading,
+.contract .row > b:first-child {
+  color: #89d2ff;
+  border-color: #6f819759;
+}
+.foot button {
+  background: #354659;
+  color: #e1edf8;
+  border: 1px solid #748ba252;
+}
+.foot button:hover,
+.primary:hover {
+  background: #2182c3;
+}
+.reward {
+  background: #514633;
+  color: #ffda87;
+  border-radius: 5px;
+}
+.bar {
+  background: #495566;
+  height: 6px;
+}
+.bar div {
+  background: #47aff5;
+}
+.dock {
+  padding: 7px;
+  gap: 2px;
+}
+.dock button {
+  font-weight: 740;
+  letter-spacing: 0.1px;
+}
+.tag {
+  color: #f2f7ff;
+  background: #141f2ee8;
+  border: 1px solid #8194a970;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px #111d28aa;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+}
+.tag:after {
+  border-top-color: #182433;
+}
+.tag:hover {
+  background: #235e99;
+}
+.hot {
+  color: #ffad81;
+}
+.side section,
+.readings,
+.side button:not(.primary, .list) {
+  background: #e1e9f2;
+}
+.diagram,
+a {
+  color: #196aa9;
+}
+.sketch {
+  background: #f6f9fc;
+}

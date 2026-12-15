@@ -1,3 +1,4 @@
+import { substrate, plot } from "./board";
 // Canvas projection for browsers with hardware acceleration disabled.
 import * as T from "three";
 import { voltageColour, type Part, type Data, mag } from "./sim";
@@ -40,94 +41,28 @@ export class CanvasBoard {
       b.width = w;
       b.height = h;
       let c = b.getContext("2d")!;
-      c.fillStyle = "#a7d371";
-      c.fillRect(0, 0, w, h);
-      let seed = 55,
-        r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      let trees: number[][] = [];
-      const river = (z: number) => land + 3.63 + Math.sin(z * 0.88) * 0.59;
-      for (let i = 0; i < 22000; i++) {
-        let x = (r() - 0.5) * 32,
-          z = (r() - 0.5) * 32,
-          [u, v] = proj(x, z),
-          s = size * (0.09 + 0.49 * r());
-        if (u < -s || u > w + s || v < -s || v > h + s) continue;
-        c.fillStyle = i % 2 ? "#62984817" : "#fff0831f";
-        c.beginPath();
-        c.ellipse(u, v, s * 0.55, s * 0.4, 0, 0, 7);
-        c.fill();
-        if (
-          (Math.abs(x - 0.5) > 1.94 + land || Math.abs(z) > 1.53 + land) &&
-          Math.abs(x - river(z)) > 0.69 &&
-          r() > 0.81 &&
-          Math.cos(x * 4) + Math.sin(z * 3) > -0.55
-        )
-          trees.push([u, v, s]);
-        else {
-          c.fillStyle = i % 4 ? "#729d4f" : "#fff9ca";
-          c.fillRect(u, v, size * 0.014, size * 0.017);
-        }
-      }
-      for (let [color, width] of [
-        ["#d7cb8f", 1.15],
-        ["#7be3cf", 1],
-        ["#3ebcc4", 0.81],
-      ] as const) {
-        c.strokeStyle = color;
-        c.lineWidth = width * size;
-        c.beginPath();
-        for (let z = -20; z < 20; z += 0.1) c.lineTo(...proj(river(z), z));
-        c.stroke();
-      }
-      c.lineWidth = 1;
-      c.strokeStyle = "#fffff966";
-      for (let i = -1 - land; i <= 2 + land; i++) {
-        c.beginPath();
-        c.moveTo(...proj(i, -1.43 - land));
-        c.lineTo(...proj(i, 1.43 + land));
-        c.stroke();
-        for (let j = -1 - land; j <= 1 + land; j++) {
-          c.beginPath();
-          c.moveTo(...proj(-1.43 - land, j));
-          c.lineTo(...proj(2.43 + land, j));
-          c.stroke();
-          c.fillStyle = "#fffde5";
-          c.beginPath();
-          c.arc(...proj(i, j), 0.019 * size, 0, 7);
-          c.fill();
-        }
-      }
-      trees
-        .sort((a, b) => a[1] - b[1])
-        .forEach(([u, v, s]) => {
-          c.save();
-          c.translate(u, v);
-          c.scale(s, s);
-          c.fillStyle = "#28563c50";
-          c.beginPath();
-          c.ellipse(0.11, 0, 0.42, 0.17, -0.42, 0, 7);
-          c.fill();
-          c.fillStyle = "#855b39";
-          c.fillRect(-0.04, -0.28, 0.08, 0.28);
-          for (let i = 0; i < 3; i++) {
-            c.fillStyle = ["#186553", "#28805b", "#42a25e"][i];
-            let a = 0.35 - 0.06 * i,
-              y = -0.16 - i * 0.21;
-            c.beginPath();
-            c.moveTo(-a, y);
-            c.lineTo(0, y - 0.55);
-            c.lineTo(a, y);
-            c.lineTo(0, y + 0.09);
-            c.fill();
-            c.fillStyle = "#ffff9c38";
-            c.beginPath();
-            c.moveTo(-a, y);
-            c.lineTo(0, y - 0.55);
-            c.lineTo(-0.05, y + 0.06);
-            c.fill();
-          }
-          c.restore();
-        });
+      const [x, y] = proj(0, 0),
+        [a, b1] = proj(1, 0),
+        [u, v] = proj(0, 1);
+      c.save();
+      c.setTransform(
+        (a - x) / 256,
+        (b1 - y) / 256,
+        (u - x) / 256,
+        (v - y) / 256,
+        x,
+        y,
+      );
+      c.fillStyle = c.createPattern(substrate(), "repeat")!;
+      c.fillRect(-10000, -10000, 20000, 20000);
+      c.drawImage(
+        plot(land),
+        (-1.5 - land) * 256,
+        (-1.5 - land) * 256,
+        (4 + land * 2) * 256,
+        (3 + land * 2) * 256,
+      );
+      c.restore();
     }
     if (!icon) {
       ctx.drawImage(this.background, 0, 0);
@@ -203,35 +138,62 @@ export class CanvasBoard {
       ctx.save();
       ctx.translate(icon ? 50 : (x + a) / 2, icon ? 65 : (y + b) / 2);
       ctx.scale(size, size);
-      ctx.shadowColor = "#24374255";
+      ctx.shadowColor = "#030716ac";
       ctx.shadowOffsetY = 6;
-      ctx.shadowOffsetX = 3;
+      ctx.shadowOffsetX = size * 0.1;
       ctx.shadowBlur = 5;
       if (["r", "l"].includes(p.k)) {
         ctx.rotate(icon ? 0.28 : Math.atan2(b - y, a - x));
         rect(-0.32, -0.17, 0.64, 0.32, "#bb8053", 0.09);
         ctx.shadowColor = "transparent";
-        rect(-0.32, -0.19, 0.64, 0.29, "#f2c889", 0.08);
+        let ceramic = ctx.createLinearGradient(0, -0.19, 0, 0.1);
+        ["#9e8063", "#ffe5bb", "#d5b591", "#7c5b46"].forEach((color, i) =>
+          ceramic.addColorStop(i / 3, color),
+        );
+        rect(-0.32, -0.19, 0.64, 0.29, ceramic as any, 0.055);
         ["#793926", "#232432", "#dd4e23", "#eba839"].forEach((c, i) =>
-          rect(-0.21 + i * 0.126, -0.19, 0.055, 0.33, c, 0.008),
+          rect(-0.21 + i * 0.126, -0.19, 0.048, 0.301, c, 0.008),
         );
       } else {
         rect(-0.35, -0.21, 0.7, 0.46, "#1e3345", 0.08);
         ctx.shadowColor = "transparent";
         rect(-0.34, -0.25, 0.68, 0.4, "#48657a", 0.08);
+        for (let i = 0; i < 9; i++)
+          rect(
+            -0.29 + i * 0.068,
+            0.17,
+            0.046,
+            0.034,
+            i % 3 ? "#7893a5" : "#ffcf74",
+            0.002,
+          );
         if (p.k === "battery")
           for (let x of [-0.147, 0.147]) {
-            rect(x - 0.14, -0.51, 0.28, 0.57, "#0a6466", 0.068);
-            rect(x - 0.14, -0.48, 0.25, 0.5, "#12b49e", 0.06);
-            rect(x - 0.14, -0.56, 0.28, 0.17, "#ffb343", 0.06);
-            ctx.fillStyle = "#fff3dc";
+            let steel = ctx.createLinearGradient(x - 0.14, 0, x + 0.14, 0);
+            [
+              "#182334",
+              "#506580",
+              "#8495aa",
+              "#445770",
+              "#263247",
+              "#1c2430",
+            ].forEach((col, i) => steel.addColorStop(i * 0.2, col));
+            rect(x - 0.14, -0.55, 0.28, 0.6, steel as any, 0.052);
+            for (let y of [-0.43, -0.407, -0.065, -0.04])
+              rect(x - 0.138, y, 0.276, 0.008, "#b3bcc6", 0.004);
+            let copper = ctx.createLinearGradient(x - 0.14, 0, x + 0.14, 0);
+            ["#854119", "#ffce95", "#bc7538", "#683115"].forEach((col, i) =>
+              copper.addColorStop(i / 3, col),
+            );
+            rect(x - 0.14, -0.58, 0.28, 0.14, copper as any, 0.045);
+            ctx.fillStyle = "#c6ccce";
             ctx.beginPath();
-            ctx.ellipse(x, -0.525, 0.128, 0.063, 0, 0, 7);
+            ctx.ellipse(x, -0.56, 0.128, 0.066, 0, 0, 7);
             ctx.fill();
             ctx.fillStyle = "#213449";
             ctx.font = "bold .16px sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText(x < 0 ? "+" : "−", x, -0.47);
+            ctx.fillText(x < 0 ? "+" : "−", x, -0.5);
             ctx.fillStyle = "white";
             ctx.beginPath();
             ctx.moveTo(x + 0.04, -0.34);
@@ -244,11 +206,28 @@ export class CanvasBoard {
           }
         else if (p.k === "lamp") {
           let lit = icon || data[p.id]?.power > 0.0001;
-          rect(-0.155, -0.3, 0.31, 0.3, "#ffa73c");
+          rect(-0.17, -0.3, 0.34, 0.35, "#91623b");
+          for (let i = 0; i < 4; i++)
+            rect(-0.17, -0.15 + i * 0.053, 0.34, 0.03, "#e1bc8b");
+          for (let i = 0; i < 6; i++)
+            rect(-0.16 + i * 0.06, -0.21, 0.016, 0.27, "#788692");
+
           ctx.shadowColor = lit ? "#ffce32" : "transparent";
           ctx.shadowBlur = size * 0.28;
-          circ(0, -0.37, 0.255, lit ? "#ffc737" : "#7894a5");
-          circ(-0.02, -0.395, 0.225, lit ? "#ffed78" : "#91afb6");
+          circ(0, -0.37, 0.255, lit ? "#edaa4b" : "#7894a5");
+          let lens = ctx.createRadialGradient(
+            -0.05,
+            -0.43,
+            0.04,
+            0,
+            -0.37,
+            0.25,
+          );
+          lens.addColorStop(0, "#fffff3");
+          lens.addColorStop(0.68, "#ffe5ab");
+          lens.addColorStop(0.95, "#ffb959");
+          lens.addColorStop(1, "#ffdf8b");
+          circ(0, -0.37, 0.25, lit ? (lens as any) : "#91afb6");
           circ(-0.095, -0.49, 0.052, "white");
         } else {
           rect(
@@ -256,7 +235,7 @@ export class CanvasBoard {
             -0.51,
             0.53,
             0.53,
-            p.k === "c" ? "#267de0" : "#0e9a90",
+            p.k === "c" ? "#267de0" : "#475a6d",
             0.06,
           );
           rect(-0.2, -0.44, 0.4, 0.29, "#203847");
