@@ -70,3 +70,21 @@ assert(
   ) < 1e-8,
 );
 console.log("✓ Short protection, isolated loops, complex cutoff and sweep");
+
+import { labs, hit } from "./labs";
+assert.equal(labs.length, 33);
+assert.equal(new Set(labs.map((l) => l.path)).size, 33);
+const answers = [
+  900, 600, 4, 6, 6, 3, 3, 1, 2, 3, -400, 3, 2, 500, 6, 0.25, 4, 1000, 1000, 2,
+  1000, 1000, 2, 0.25, 1000, 1000, 5, 50, 3, 6, 9, 9, 0.5,
+];
+labs.forEach((l, i) => {
+  assert(l.values.includes(answers[i]), l.title);
+  assert(hit(l, answers[i]), l.title);
+  assert(!hit(l, l.values[0]), l.title);
+  assert(
+    l.values.every((x) => Number.isFinite(l.read(x))),
+    l.title,
+  );
+});
+console.log("✓ 33 linked exercises and their calculated targets");

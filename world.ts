@@ -1,7 +1,7 @@
 import { CanvasBoard } from "./fallback";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { voltageColour, mag, arg, type Part, type Data } from "./sim";
+import { defaults, voltageColour, mag, arg, type Part, type Data } from "./sim";
 const V = T.Vector3,
   pi = Math.PI;
 const dark = 0x222a38,
@@ -133,8 +133,10 @@ function part(p: Part) {
     cyl(g, dark, x, 0.035, 0, 0.082, 0.06);
     cyl(g, 0xd58940, x, 0.069, 0, 0.068, 0.024);
     cyl(g, white, x, 0.083, 0, 0.037, 0.01);
-    box(g, dark, x / 2, 0.039, 0, 0.5, 0.069, 0.097, 0.012);
-    box(g, line, x / 2, 0.072, 0, 0.505, 0.032, 0.057, 0.009).name =
+    const len = k === "wire" ? 0.5 : k === "r" ? 0.085 : 0.15,
+      mid = x - (s * len) / 2;
+    box(g, dark, mid, 0.039, 0, len, 0.069, 0.097, 0.012);
+    box(g, line, mid, 0.072, 0, len + 0.003, 0.032, 0.057, 0.009).name =
       s < 0 ? "a" : "b";
   }
   if (k === "r") {
@@ -143,7 +145,8 @@ function part(p: Part) {
       for (let z of [-0.13, 0.13])
         cyl(g, metal, sign * 0.245, 0.089, z, 0.018, 0.014);
     }
-    cyl(g, metal, 0, 0.158, 0, 0.03, 0.85).rotation.z = pi / 2;
+    for (const sign of [-1, 1])
+      cyl(g, metal, sign * 0.35, 0.158, 0, 0.03, 0.14).rotation.z = pi / 2;
     for (let s of [-1, 1]) {
       cyl(g, metal, s * 0.415, 0.117, 0, 0.03, 0.093);
       orb(g, metal, s * 0.415, 0.158, 0, 0.03);
@@ -722,11 +725,10 @@ export function createWorld(
     if (hit) id = hit.object.parent?.userData.id;
     return { v, id, node: Math.round(v.x) + "," + Math.round(v.z) };
   }
-  const preview = document.createElement("div");
-  preview.className = "snap";
-  preview.innerHTML = "<span></span><img/><span></span>";
-  root.appendChild(preview);
-  let previewTool = "";
+  const preview = new T.Group();
+  scene.add(preview);
+  let previewPart: Part | undefined;
+  const ghosts = new Map<string, T.Group>();
   function gap(h: ReturnType<typeof pick>) {
     const wire = parts.find((p) => p.id === h.id && p.k === "wire");
     let x = h.v.x,
@@ -759,35 +761,42 @@ export function createWorld(
   function showGap(h: ReturnType<typeof pick>) {
     let k = root.dataset.build;
     const pair = gap(h);
-    if (!pair || !k || k === "wire") {
-      preview.style.display = "none";
+    preview.visible = false;
+    if (
+      !pair ||
+      !k ||
+      k === "wire" ||
+      parts.some(
+        (p) => p.k !== "wire" && pair.includes(p.a) && pair.includes(p.b),
+      )
+    )
       return;
+    previewPart = { id: -2, k, a: pair[0], b: pair[1], v: defaults[k] };
+    if (!ghosts.has(k)) {
+      const g = part(previewPart);
+      g.traverse((obj: any) => {
+        if (!obj.material) return;
+        obj.castShadow = false;
+        obj.material = obj.material.clone();
+        obj.material.transparent = true;
+        obj.material.opacity *= 0.72;
+      });
+      ghosts.set(k, g);
     }
-    let [a, b] = pair.map((n) => {
-      let v = point(n);
-      v.y = 0.09;
-      v.project(cam);
-      return [((v.x + 1) * innerWidth) / 2, ((1 - v.y) * innerHeight) / 2];
-    });
-    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    let img = preview.querySelector("img")!;
-    if (k !== previewTool) {
-      img.src = icons[k] || icons.meter;
-      previewTool = k;
+    if (preview.children[0] !== ghosts.get(k)) {
+      preview.clear();
+      preview.add(ghosts.get(k)!);
     }
-    Object.assign(preview.style, {
-      display: "flex",
-      left: a[0] + "px",
-      top: a[1] + "px",
-      width: Math.hypot(b[1] - a[1], b[0] - a[0]) + "px",
-      transform: "rotate(" + angle + "rad)",
-    });
-    img.style.transform = "translate(-50%,-50%) rotate(" + -angle + "rad)";
+    const [a, b] = pair.map(point);
+    preview.position.lerpVectors(a, b, 0.5);
+    preview.rotation.y = Math.atan2(a.z - b.z, b.x - a.x);
+    preview.visible = true;
   }
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onwheel = (e) => {
     e.preventDefault();
     control("zoom", Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)));
+    showGap(pick(e as unknown as PointerEvent));
   };
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
@@ -838,7 +847,7 @@ export function createWorld(
   canvas.onpointerleave = () => {
     cursor.visible = false;
     hover = undefined;
-    preview.style.display = "none";
+    preview.visible = false;
   };
   canvas.onpointerup = (e) => {
     let d = down;
@@ -944,7 +953,7 @@ export function createWorld(
     sky.intensity = 1.68 - night * 1.31;
     sun.intensity = 2.15 - night * 1.93;
     sky.color.setRGB(1 - night * 0.68, 1 - night * 0.49, 1);
-    if (previewTool !== root.dataset.build) preview.style.display = "none";
+    if (previewPart?.k !== root.dataset.build) preview.visible = false;
     if (!root.dataset.build) cursor.visible = false;
     if (start && !down) {
       cursor.visible = true;
@@ -970,6 +979,13 @@ export function createWorld(
           " mA";
       }
       let i = d ? val(d.i) : 0;
+      g.visible = !(
+        preview.visible &&
+        previewPart &&
+        p.k === "wire" &&
+        [p.a, p.b].includes(previewPart.a) &&
+        [p.a, p.b].includes(previewPart.b)
+      );
       g.userData.t += dt * Math.sign(i) * Math.min(4, Math.abs(i) * 105);
       let count = 0;
       for (let m of g.children as any[]) {
@@ -1023,7 +1039,10 @@ export function createWorld(
       }
     }
     scene.userData = {
-      parts,
+      parts:
+        preview.visible && previewPart
+          ? [...parts.filter((p) => models.get(p.id)?.visible), previewPart]
+          : parts,
       data,
       land,
       night,

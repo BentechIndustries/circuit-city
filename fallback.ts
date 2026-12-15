@@ -170,21 +170,26 @@ export class CanvasBoard {
             : d.a[0]
           : 0;
       ctx.save();
+      if (p.id === -2) ctx.globalAlpha = 0.72;
       ctx.translate(icon ? 50 : (x + a) / 2, icon ? 58 : (y + b) / 2);
       ctx.rotate(icon ? 0.26 : Math.atan2(b - y, a - x));
       ctx.scale(icon ? 80 : Math.hypot(a - x, b - y), size);
       ctx.shadowColor = "#273e3977";
       ctx.shadowBlur = 4;
       ctx.shadowOffsetY = 4;
-      rect(-0.5, -0.055, 1, 0.11, "#253547");
-      ctx.shadowColor = "transparent";
-      rect(
-        -0.51,
-        -0.045,
-        1.02,
-        0.076,
-        "#" + voltageColour(v, scale).toString(16).padStart(6, "0"),
-      );
+      if (p.k === "wire") {
+        rect(-0.5, -0.055, 1, 0.11, "#253547");
+        ctx.shadowColor = "transparent";
+        rect(
+          -0.51,
+          -0.045,
+          1.02,
+          0.076,
+          "#" + voltageColour(v, scale).toString(16).padStart(6, "0"),
+        );
+      } else {
+        for (let x of [-0.5, 0.29]) rect(x, -0.024, 0.21, 0.048, "#bdc7ce");
+      }
       for (let t of [-0.5, 0.5]) {
         circ(t, 0, 0.078, "#26384b");
         circ(t, 0, 0.053, "#e59043");
@@ -205,6 +210,7 @@ export class CanvasBoard {
       let [x, y] = xy(p.a),
         [a, b] = xy(p.b);
       ctx.save();
+      if (p.id === -2) ctx.globalAlpha = 0.72;
       ctx.translate(icon ? 50 : (x + a) / 2, icon ? 65 : (y + b) / 2);
       ctx.scale(size, size);
       ctx.shadowColor = "#030716ac";

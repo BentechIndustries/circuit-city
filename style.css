@@ -1072,3 +1072,66 @@ a {
 .target {
   z-index: 1;
 }
+.flowSketch,
+.demoText {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  background: #122131;
+  border: 1px solid #48617c;
+  border-radius: 9px;
+  margin: 10px 0;
+  text-align: center;
+  color: #ffdf95;
+  white-space: pre-wrap;
+}
+.coach {
+  width: min(289px, 43vw);
+  max-height: calc(100dvh - 205px);
+  overflow: auto;
+}
+.coach .choices {
+  display: grid;
+  gap: 6px;
+}
+.coach .choices button:not(.primary) {
+  background: #345880;
+  padding: 9px;
+  color: white;
+  font-size: 14px;
+}
+.coach .heading {
+  margin-bottom: 8px;
+}
+.labLink {
+  font-size: 13px;
+  color: #95d4ff;
+  border-color: #ffffff30;
+}
+.graph .row > b {
+  color: #ffdd90;
+}
+@media (max-width: 750px) {
+  .coach {
+    width: 226px;
+    max-height: 42dvh;
+  }
+  .coach .primary {
+    font-size: 12px;
+  }
+  .guide .row button {
+    font-size: 11px;
+  }
+}
+.terms {
+  font-size: 13px;
+  color: #a8ddff;
+  max-height: 24vh;
+  overflow: auto;
+}
+summary {
+  cursor: pointer;
+}
+.guide .choices {
+  margin-top: 8px;
+}

@@ -1,0 +1,501 @@
+export type Lab = {
+  level: number;
+  title: string;
+  path: string;
+  text: string;
+  formula: string;
+  control: string;
+  unit: string;
+  out: string;
+  values: number[];
+  read: (x: number) => number;
+  target: number;
+};
+export const labs: Lab[] = [];
+const add = (
+  level: number,
+  title: string,
+  path: string,
+  text: string,
+  formula: string,
+  control: string,
+  unit: string,
+  out: string,
+  values: number[],
+  read: (x: number) => number,
+  target: number,
+) => {
+  labs.push({
+    level,
+    title,
+    path:
+      path
+        .replace(/^D(\d+)\//, "direct-current/chpt-$1/")
+        .replace(/^A(\d+)\//, "alternating-current/chpt-$1/")
+        .replace(/^S(\d+)\//, "semiconductors/chpt-$1/") + "/",
+    text,
+    formula,
+    control,
+    unit,
+    out,
+    values,
+    read,
+    target,
+  });
+};
+const pi = Math.PI,
+  range = (n: number, d = 1, start = 1) =>
+    Array.from({ length: n }, (_, i) => (i + start) * d);
+add(
+  1,
+  "Ohm’s law",
+  "D2/voltage-current-resistance-relate",
+  "A 9 V source pushes charge through a loop. Increase the total resistance and watch the current fall. One ampere is 1,000 milliamps.",
+  "I = V / R",
+  "Total resistance",
+  "Ω",
+  "mA",
+  range(12, 100, 3),
+  (r) => 9000 / r,
+  10,
+);
+add(
+  2,
+  "Voltage divider circuits",
+  "D6/voltage-divider-circuits",
+  "Two resistors share 9 volts. The lower resistor is 300 ohms. Read its voltage as you change the upper one.",
+  "V out = 9 × 300 / (R + 300)",
+  "Upper resistance",
+  "Ω",
+  "V",
+  range(12, 100),
+  (r) => 2700 / (300 + r),
+  3,
+);
+add(
+  2,
+  "Voltage divider experiment",
+  "experiments/chpt-3/voltage-divider",
+  "Sweep a virtual voltmeter from ground to the supply along a chain of six identical resistors across 12 V. Each tap adds the same drop.",
+  "Tap voltage = 12 × tap / 6",
+  "Meter tap",
+  "",
+  "V",
+  range(7, 1, 0),
+  (x) => 2 * x,
+  8,
+);
+add(
+  3,
+  "Kirchhoff’s voltage law",
+  "D6/kirchhoffs-voltage-law-kvl",
+  "Follow a loop from the battery. It raises voltage by 9 V. One load drops 3 V. Balance the second drop to finish where you started.",
+  "Loop sum = 9 − 3 − drop",
+  "Second drop",
+  "V",
+  "V",
+  range(10, 1, 0),
+  (x) => 6 - x,
+  0,
+);
+add(
+  4,
+  "Electric fields and capacitance",
+  "D13/electric-fields-capacitance",
+  "Opposite charges on two plates create an electric field in the gap. A 2 microfarad capacitor stores twice as many microcoulombs as the voltage in volts.",
+  "Q = C × V",
+  "Plate voltage",
+  "V",
+  "µC",
+  range(10),
+  (x) => 2 * x,
+  12,
+);
+add(
+  4,
+  "Factors affecting capacitance",
+  "D13/factors-affecting-capacitance",
+  "More plate area or a more polarizable insulator increases capacitance. Wider separation reduces it. Start with 12 picofarads at a gap of 1 millimetre.",
+  "C = permittivity × area / gap",
+  "Plate gap",
+  "mm",
+  "pF",
+  range(12, 0.5),
+  (x) => 12 / x,
+  4,
+);
+add(
+  4,
+  "Series and parallel capacitors",
+  "D13/series-and-parallel-capacitors",
+  "Put two 6 microfarad capacitors in series. Their reciprocals add, giving 3 microfarads. Now connect identical strings in parallel so their capacitances add.",
+  "C total = strings × (1/6 + 1/6)⁻¹",
+  "Parallel strings",
+  "",
+  "µF",
+  range(6),
+  (x) => 3 * x,
+  9,
+);
+add(
+  4,
+  "Capacitor transient response",
+  "D16/capacitor-transient-response",
+  "A capacitor charges quickly at first, then slows as its voltage approaches the supply. Find the percentage after one time constant.",
+  "Charge fraction = 1 − exp(−t / τ)",
+  "Time constants elapsed",
+  "",
+  "%",
+  range(21, 0.25, 0),
+  (x) => 100 * (1 - Math.exp(-x)),
+  63.21,
+);
+add(
+  4,
+  "Time constant calculations",
+  "D16/voltage-current-calculations",
+  "The Greek letter τ means time constant. Adjust the resistor in a 10 microfarad timer. Doubling either value doubles the charging time.",
+  "τ = R × C",
+  "Resistance",
+  "kΩ",
+  "ms",
+  range(12, 0.5),
+  (x) => 10 * x,
+  20,
+);
+add(
+  5,
+  "Magnetic fields and inductance",
+  "D15/magnetic-fields-and-inductance",
+  "A coil stores energy in its magnetic field. Double the current in this 2 millihenry coil and the energy quadruples.",
+  "Energy = ½ L I²",
+  "Current",
+  "A",
+  "mJ",
+  range(10, 0.5),
+  (i) => i * i,
+  9,
+);
+add(
+  5,
+  "Inductor voltage and current",
+  "D15/inductors-and-calculus",
+  "A 10 millihenry coil develops voltage when current changes. A negative slope reverses the voltage. A steady current gives zero volts.",
+  "V = L × rate of current change",
+  "Current slope",
+  "A/s",
+  "V",
+  range(21, 100, -10),
+  (x) => 0.01 * x,
+  -4,
+);
+add(
+  5,
+  "Series and parallel inductors",
+  "D15/series-and-parallel-inductors",
+  "Two independent 6 millihenry coils in series add to 12 millihenries. Parallel branches share the current. Assume no magnetic coupling.",
+  "L total = (6 + 6) / branches",
+  "Parallel branches",
+  "",
+  "mH",
+  range(6),
+  (x) => 12 / x,
+  4,
+);
+add(
+  5,
+  "Inductor transient response",
+  "D16/inductor-transient-response",
+  "Current cannot jump instantly. A 10 millihenry coil in series with 10 ohms takes 1 millisecond to reach 63% of its final current. Find the time to reach 86.5%.",
+  "τ = L / R · I / I final = 1 − exp(−t / τ)",
+  "Elapsed time",
+  "ms",
+  "%",
+  range(21, 0.25, 0),
+  (t) => 100 * (1 - Math.exp(-t)),
+  86.47,
+);
+add(
+  6,
+  "Alternating current waveforms",
+  "A1/ac-waveforms",
+  "A sine wave changes smoothly. A square wave switches abruptly. Both repeat. Frequency counts cycles per second in hertz, and period measures one cycle.",
+  "Period = 1 / frequency",
+  "Frequency",
+  "Hz",
+  "ms",
+  range(12, 100),
+  (x) => 1000 / x,
+  2,
+);
+add(
+  6,
+  "Measuring alternating current magnitude",
+  "A1/measurements-ac-magnitude",
+  "For a sine wave, peak to peak spans twice the peak. Root mean square gives the steady voltage that heats a resistor equally.",
+  "Root mean square = peak / √2",
+  "Peak voltage",
+  "V",
+  "V",
+  range(12),
+  (x) => x / Math.SQRT2,
+  4.243,
+);
+add(
+  6,
+  "Phase",
+  "A1/ac-phase",
+  "Phase measures timing within a cycle. At 1,000 hertz a full cycle takes 1 millisecond. Find a quarter-cycle lag.",
+  "Lag = 360° × delay / period",
+  "Delay",
+  "ms",
+  "°",
+  range(21, 0.05, 0),
+  (x) => 360 * x,
+  90,
+);
+add(
+  7,
+  "Introduction to complex numbers",
+  "A2/introduction-to-complex-numbers",
+  "Treat impedance as an arrow. Resistance points right, reactance up or down. In 3 + jX ohms, j represents a quarter turn. Find the arrow length.",
+  "Magnitude = √(3² + X²)",
+  "Reactance",
+  "Ω",
+  "Ω",
+  range(11, 1, 0),
+  (x) => Math.hypot(3, x),
+  5,
+);
+add(
+  7,
+  "Alternating current in a coil",
+  "A3/ac-inductor-circuits",
+  "Current lags voltage by 90° in an ideal coil. Higher frequencies meet greater opposition. Sweep a 10 millihenry coil.",
+  "Inductive reactance = 2π f L",
+  "Frequency",
+  "Hz",
+  "Ω",
+  range(20, 100),
+  (x) => 2 * pi * x * 0.01,
+  62.83,
+);
+add(
+  7,
+  "Alternating current in a capacitor",
+  "A4/ac-capacitor-circuits",
+  "Current leads voltage by 90° in an ideal capacitor. Its opposition falls as frequency rises. Sweep a 1 microfarad capacitor.",
+  "Reactance magnitude = 1 / (2π f C)",
+  "Frequency",
+  "Hz",
+  "Ω",
+  range(20, 100),
+  (x) => 1e6 / (2 * pi * x),
+  159.2,
+);
+add(
+  8,
+  "What is a filter?",
+  "A8/what-is-a-filter",
+  "A filter passes some frequencies more easily than others. Here a low-pass stage at its cutoff transmits 70.7% of the voltage. Cascade identical buffered stages.",
+  "Voltage fraction = (1 / √2)ⁿ",
+  "Stages",
+  "",
+  "%",
+  range(7, 1, 0),
+  (x) => 100 * Math.SQRT1_2 ** x,
+  50,
+);
+const frequencies = range(21, 100, 0);
+add(
+  8,
+  "Low-pass filters",
+  "A8/low-pass-filters",
+  "Read across the capacitor in a series resistor and capacitor loop. Slow changes pass, fast changes fade. Find the cutoff for this stage.",
+  "Gain = 1 / √(1 + (f / 1000)²)",
+  "Frequency",
+  "Hz",
+  "%",
+  frequencies,
+  (x) => 100 / Math.hypot(1, x / 1000),
+  70.71,
+);
+add(
+  8,
+  "High-pass filters",
+  "A8/high-pass-filters",
+  "Read across the resistor in the same loop. The capacitor blocks steady current but passes fast changes. Compare the slope with the low-pass graph.",
+  "Gain = f / √(f² + 1000²)",
+  "Frequency",
+  "Hz",
+  "%",
+  frequencies,
+  (x) => (100 * x) / Math.hypot(1000, x),
+  70.71,
+);
+add(
+  9,
+  "Decibels",
+  "S1/decibels",
+  "Decibels (dB) turn multiplication into addition. Doubling voltage adds about 6 dB. For a power ratio use 10 instead of 20.",
+  "Voltage gain in dB = 20 log₁₀(output / input)",
+  "Voltage ratio",
+  "×",
+  "dB",
+  range(20, 0.25),
+  (x) => 20 * Math.log10(x),
+  6.021,
+);
+add(
+  10,
+  "Resonance as an electric pendulum",
+  "A6/electric-pendulum",
+  "Energy oscillates between the electric field of a capacitor and the magnetic field of a coil. Starting fully charged, find when all the energy is magnetic.",
+  "Magnetic fraction = sin²(2π × cycles)",
+  "Cycles elapsed",
+  "",
+  "%",
+  range(21, 0.025, 0),
+  (x) => 100 * Math.sin(2 * pi * x) ** 2,
+  100,
+);
+const sweep = range(31, 50, 5),
+  detune = (f: number) => 5 * (f / 1000 - 1000 / f);
+add(
+  10,
+  "Parallel tank resonance",
+  "A6/parallel-tank-circuit-resonance",
+  "In a parallel tank, opposing branch currents cancel at resonance. A parallel 500 ohm loss resistance sets the maximum input impedance. Find the peak.",
+  "Impedance = 500 / √(1 + [5(f/f₀ − f₀/f)]²)",
+  "Frequency",
+  "Hz",
+  "Ω",
+  sweep,
+  (x) => 500 / Math.hypot(1, detune(x)),
+  500,
+);
+add(
+  10,
+  "Series resonance",
+  "A6/simple-series-resonance",
+  "In series, opposing reactive voltages cancel. A 10 ohm loss resistance sets the minimum impedance. Current peaks here for a fixed voltage.",
+  "Impedance = 10 √(1 + [5(f/f₀ − f₀/f)]²)",
+  "Frequency",
+  "Hz",
+  "Ω",
+  sweep,
+  (x) => 10 * Math.hypot(1, detune(x)),
+  10,
+);
+add(
+  10,
+  "Quality factor and bandwidth",
+  "A6/q-and-bandwidth-resonant-circuit",
+  "Bandwidth spans the two half-power frequencies. A larger quality factor Q means a narrower response centred here on 1,000 hertz.",
+  "Bandwidth = resonance frequency / Q",
+  "Quality factor",
+  "",
+  "Hz",
+  range(15),
+  (x) => 1000 / x,
+  200,
+);
+add(
+  11,
+  "Maximum power transfer",
+  "D10/maximum-power-transfer-theorem",
+  "A 2 volt source has 50 ohms in series. Tiny loads get little voltage and large loads draw little current. Find the load that receives most power.",
+  "Load power = V² R load / (50 + R load)²",
+  "Load resistance",
+  "Ω",
+  "mW",
+  range(21, 10, 0),
+  (x) => (4000 * x) / (50 + x) ** 2,
+  20,
+);
+add(
+  12,
+  "Introduction to operational amplifiers",
+  "S8/introduction-operational-amplifiers",
+  "An operational amplifier magnifies the voltage difference between two inputs. This example has open-loop gain 1,000 and saturates at ±5 volts. Find an unclipped output.",
+  "Output = gain × input difference, limited by supply rails",
+  "Input difference",
+  "mV",
+  "V",
+  range(21, 1, -10),
+  (x) => Math.max(-5, Math.min(5, x)),
+  3,
+);
+add(
+  12,
+  "Single-ended and differential amplifiers",
+  "S8/single-ended-differential-amplifiers",
+  "A single-ended input measures against ground. A differential stage subtracts two signals. Hold the negative input at 4 millivolts and reject the shared part.",
+  "Output = 10 × (positive input − negative input)",
+  "Positive input",
+  "mV",
+  "mV",
+  range(11, 1, 0),
+  (x) => 10 * (x - 4),
+  20,
+);
+add(
+  12,
+  "Negative feedback",
+  "S8/negative-feedback",
+  "Sending part of the output back to the negative input reduces the error. Open-loop gain is 100 here. Increase the feedback fraction to tame it.",
+  "Closed gain = 100 / (1 + 100 × fraction)",
+  "Feedback fraction",
+  "%",
+  "×",
+  range(21, 1, 0),
+  (x) => 100 / (1 + x),
+  10,
+);
+add(
+  12,
+  "Divided feedback",
+  "S8/divided-feedback",
+  "In a non-inverting amplifier a voltage divider feeds the negative input. The resistor to ground is 1 kilohm. Change the feedback resistor to set gain without flipping polarity.",
+  "Ideal gain = 1 + R feedback / R ground",
+  "Feedback resistance",
+  "kΩ",
+  "×",
+  range(13, 1, 0),
+  (x) => 1 + x,
+  10,
+);
+add(
+  13,
+  "Understanding matching networks",
+  "radio-frequency-analysis-design/selected-topics/understanding-matching-networks",
+  "A matching network transforms the load seen by a source. With reactance cancelled, transform 200 ohms to the 50 ohms required by the power stage using an ideal transformer.",
+  "Input impedance = turns ratio² × load impedance",
+  "Primary / secondary turns",
+  "×",
+  "Ω",
+  range(15, 0.1),
+  (x) => 200 * x * x,
+  50,
+);
+export const hit = (l: Lab, x: number) =>
+  Math.abs(l.read(x) - l.target) <
+  Math.max(0.00001, Math.abs(l.target) * 0.0008);
+
+export const primers = [
+  "",
+  "Current is the rate of charge flow. Voltage is the push between two points. Resistance opposes flow. One volt across one ohm gives one amp of current.",
+  "Series means end to end, with just one path. Each resistor uses a share of the available voltage. A meter compares two points without drawing current in this model.",
+  "Parallel paths join at both ends. A junction is where paths meet. Charge has nowhere to accumulate there, so the incoming and outgoing currents balance. A loop is a path back to your starting point.",
+  "A capacitor has two conducting plates separated by an insulator. The electric field is the region where charges feel a force. Capacitance measures stored charge per volt, in farads. A coulomb measures charge. Micro means one millionth, pico one trillionth. A time constant tells you how fast a change happens.",
+  "An inductor is a coil. Its current creates a magnetic field that stores energy and resists changes in current. Inductance measures this effect in henries. Joules measure energy. Milli means one thousandth. A slope is how much a value changes each second.",
+  "Alternating current reverses direction repeatedly. A waveform is a picture of a signal over time. A cycle is one complete repetition. The peak is the greatest distance from zero. A full cycle takes 360 degrees.",
+  "Impedance is the opposition to alternating current, measured in ohms. It includes ordinary resistance and reactance, the part caused by energy storage. A signal leads when it peaks earlier and lags when it peaks later.",
+  "A filter changes the size of a signal according to its frequency. Gain is output voltage divided by input voltage. The cutoff marks the transition. A buffer stops the next stage changing the previous one.",
+  "A frequency sweep tries one frequency after another. A Bode plot shows gain and phase against frequency. Equal horizontal steps multiply frequency by the same amount. A logarithm counts powers of a number.",
+  "Resonance is the natural rhythm of energy exchange between a coil and capacitor. At that frequency, written f₀, their opposing effects balance. Quality factor measures how sharply the circuit favours that rhythm.",
+  "Power is energy delivered each second, measured in watts. A load is the part receiving power. The source also has resistance, so some energy heats the source instead.",
+  "An amplifier uses supply power to make a signal larger. Gain is the multiplication factor. The supply rails are the limits on output voltage. Open loop means no output is sent back to the input.",
+  "Matching makes a load appear to have the impedance a source needs. A transformer uses two coils on a shared magnetic path. Its turns ratio counts input windings divided by output windings.",
+  "A piezoelectric transducer converts changing voltage into vibration. Its electrical model combines plate capacitance with a branch representing motion, energy storage and loss.",
+];

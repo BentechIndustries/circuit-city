@@ -1,3 +1,5 @@
+import { labs, primers } from "./labs";
+import { pages, Sketch, Experiment } from "./lessons";
 import { CircuitSketch } from "./diagrams";
 import { tone as bell, updateAudio, editSound } from "./audio";
 import React from "react";
@@ -60,6 +62,8 @@ import "./style.css";
 const fresh = () => ({
   parts: [] as Part[],
   tutorial: 0,
+  page: 0,
+  studied: [] as number[],
   money: 1500,
   level: 1,
   done: [] as number[],
@@ -247,10 +251,84 @@ const lessons = [
     "",
     "",
     "Tune the resistance",
-    "The lamp now draws 7.5 milliamps. We want 10. Select the striped resistor and change its resistance to 600 Ω. Press Enter.",
+    "Click the striped resistor. Slide its resistance down until the lamp reaches 10 milliamps. Watch the reading change.",
   ],
 ];
 const guided = () => Number.isInteger(s.tutorial) && s.tutorial >= 0;
+let experiment = -1;
+const coach = () => (guided() ? pages[s.tutorial]?.[s.page || 0] : undefined);
+const studied = (i: number) => s.studied?.includes(i);
+const pending = () =>
+  labs.findIndex((l, i) => l.level <= s.level && !studied(i));
+function study(which: number) {
+  experiment = which;
+  panel = "study";
+  tool = start = "";
+  sel = -1;
+  draw();
+}
+function Coaching() {
+  const [title, explanation, next, kind, wrong, reason] = coach()!;
+  const [reply, set] = React.useState("");
+  function advance() {
+    if (wrong && !reply) {
+      set(
+        "Correct. " +
+          (kind === "units"
+            ? "Milliamps tell you the rate of flow."
+            : "Extra resistance reduces current at the same voltage."),
+      );
+      return;
+    }
+    s.page = (s.page || 0) + 1;
+    save();
+    tone();
+    draw();
+  }
+  return (
+    <div className="paper contract guide coach">
+      <div className="heading">
+        First light · {s.tutorial === 0 ? "Getting started" : "Field lesson"}
+      </div>
+      <h2>{title}</h2>
+      <p>{explanation}</p>
+      <Sketch kind={kind} />
+      {reply && <p aria-live="polite">{reply}</p>}
+      {wrong && !reply ? (
+        <div className="choices">
+          {[next, wrong].sort().map((option) => (
+            <button
+              key={option}
+              onClick={() => (option === next ? advance() : set(reason!))}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <button className="primary" onClick={advance}>
+          {reply ? "Continue" : next} <ChevronRight />
+        </button>
+      )}
+      <div className="row">
+        {s.page > 0 ? (
+          <button
+            onClick={() => {
+              s.page--;
+              save();
+              draw();
+            }}
+          >
+            Back
+          </button>
+        ) : (
+          <span />
+        )}
+        <button onClick={leaveGuide}>Skip tutorial</button>
+      </div>
+    </div>
+  );
+}
 function practice() {
   save();
   launch("tutorial");
@@ -383,7 +461,7 @@ function choose(k: string) {
 function inspect(id: number) {
   if (
     guided() &&
-    (s.tutorial !== 7 || s.parts.find((x) => x.id === id)?.k !== "r")
+    (coach() || s.tutorial !== 7 || s.parts.find((x) => x.id === id)?.k !== "r")
   ) {
     notify("Follow the highlighted step or skip the tutorial.");
     return;
@@ -500,7 +578,7 @@ function undo(redo = false) {
   }
 }
 function pick(node: string, id?: number, from?: string) {
-  if (menu) return;
+  if (menu || coach()) return;
   if (guided() && s.tutorial < 7) {
     const [k, a, b] = lessons[s.tutorial];
     if (tool !== k) {
@@ -602,6 +680,7 @@ function pick(node: string, id?: number, from?: string) {
   if (edit(ps)) {
     if (guided()) {
       s.tutorial++;
+      s.page = 0;
       msgTime = 0;
       choose(lessons[s.tutorial][0] === tool ? tool : "");
       if (tool === "wire" && lessons[s.tutorial][1] === node) start = node;
@@ -650,8 +729,15 @@ function unlockLabel(n: number) {
     .join(", ");
 }
 function research() {
-  if (!s.done.includes(s.level) || s.level === 14 || !spend(100)) return;
+  if (!s.done.includes(s.level) || s.level === 14) return;
+  if (pending() >= 0) {
+    study(pending());
+    return;
+  }
+  if (!spend(100)) return;
   job = ++s.level;
+  solution = undefined;
+  pred = undefined;
   hint = 0;
   open("");
   chord();
@@ -667,6 +753,9 @@ function research() {
 function exportCards() {
   let rows = [
     ["Front", "Back"],
+    ...labs
+      .filter((l) => l.level <= s.level)
+      .map((l) => [l.title, l.text + " " + l.formula]),
     ...jobs.slice(0, s.level).map((j) => [j[1], j[3] + " — " + j[6]]),
   ];
   let a = document.createElement("a");
@@ -696,19 +785,30 @@ function field(
     <label>
       {label}
       <input
-        key={label + v + sel}
+        key={label + sel}
+        ref={(el) => {
+          if (el && document.activeElement !== el && el.value !== String(v))
+            el.value = String(v);
+        }}
+        onInput={(e) => {
+          const x = e.currentTarget.valueAsNumber;
+          if (Number.isFinite(x) && x >= min && x <= max && x !== v) {
+            fn(x);
+            draw();
+          }
+        }}
         type="number"
-        min={min}
+        min={min === 0.000001 ? 0 : min}
         max={max}
-        step="any"
+        step={label.includes("Ω") ? 1 : "any"}
         defaultValue={v}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
         onBlur={(e) => {
-          let x = +e.target.value;
-          if (x >= min && x <= max && x !== v) fn(x);
-          else e.target.value = String(v);
+          let x = e.currentTarget.valueAsNumber;
+          if (!Number.isFinite(x) || x < min || x > max)
+            e.currentTarget.value = String(v);
         }}
       />
     </label>
@@ -833,6 +933,53 @@ function Inspector({ p }: { p: Part }) {
   let d = data[p.id],
     set = (props: Partial<Part>) =>
       edit(s.parts.map((x) => (x === p ? { ...p, ...props } : x)));
+  if (guided() && p.k === "r") {
+    const m = s.parts.find((x) => x.k === "lamp")!;
+    const reading = data[m.id] ? mag(data[m.id].i) * 1000 : 0;
+    return (
+      <>
+        <p>
+          The lamp already provides 300 ohms. Adjust the extra resistance below.
+        </p>
+        {field("Resistance (Ω)", p.v, (v) => set({ v }))}
+        <input
+          aria-label="Tune resistance"
+          type="range"
+          min="10"
+          max="1200"
+          step="10"
+          value={p.v}
+          onChange={(e) => {
+            set({ v: +e.target.value });
+            draw();
+          }}
+        />
+        <section>
+          Current through the lamp<h2>{num(reading)} mA</h2>
+          <div className="bar">
+            <div style={{ width: Math.min(100, reading * 10) + "%" }} />
+          </div>
+          {Math.abs(reading - 10) < 0.02
+            ? "Target reached!"
+            : reading > 10
+              ? "Above 10 mA. Add resistance."
+              : "Below 10 mA. Reduce resistance."}
+        </section>
+        <details>
+          <summary>Show the calculation</summary>
+          <p>
+            10 milliamps is 0.01 amps. Divide 9 volts by 0.01 amps to get 900
+            ohms total. Subtract the lamp’s 300 ohms to get 600 ohms.
+          </p>
+        </details>
+        {Math.abs(reading - 10) < 0.02 && (
+          <button className="primary" onClick={claim}>
+            Collect £200
+          </button>
+        )}
+      </>
+    );
+  }
   let signal = ac.includes(p),
     gen = ac.find((x) => x.k === "gen");
   return (
@@ -1020,6 +1167,7 @@ function Sidebar() {
     j = jobs[job - 1];
   if (!panel) return null;
   let title: Record<string, string> = {
+    study: experiment < 0 ? "Topic checklist" : "Research lab",
     inspect: p ? names[p.k] : "",
     jobs: "Contracts",
     research: "Research",
@@ -1036,7 +1184,7 @@ function Sidebar() {
   return (
     <aside
       className={"paper side " + (panel === "won" ? "celebrate" : "")}
-      key={panel}
+      key={panel + (panel === "study" ? experiment : "")}
     >
       <div className="row">
         <h2>{title[panel] || "District complete!"}</h2>
@@ -1044,6 +1192,52 @@ function Sidebar() {
           <X />
         </button>
       </div>
+      {panel === "study" &&
+        (experiment < 0 ? (
+          <>
+            <p>
+              {labs.filter((_, i) => studied(i)).length} of {labs.length}{" "}
+              complete. Select an unlocked exercise to try it again.
+            </p>
+            {labs.map((l, i) => (
+              <button
+                className="list"
+                key={l.path}
+                disabled={l.level > s.level}
+                onClick={() => study(i)}
+              >
+                <span>
+                  {l.level} · {l.title}
+                </span>
+                {studied(i) ? (
+                  <Check />
+                ) : l.level > s.level ? (
+                  <Lock />
+                ) : (
+                  <ArrowRight />
+                )}
+              </button>
+            ))}
+            <button className="primary" onClick={() => open("research")}>
+              Research
+            </button>
+          </>
+        ) : (
+          <Experiment
+            key={experiment}
+            id={experiment}
+            back={() => study(-1)}
+            finish={() => {
+              s.studied = Array.from(
+                new Set([...(s.studied || []), experiment]),
+              );
+              save();
+              tone(720);
+              if (pending() >= 0) study(pending());
+              else open("research");
+            }}
+          />
+        ))}
       {panel === "inspect" && p && <Inspector p={p} />}
       {panel === "won" && (
         <>
@@ -1071,9 +1265,9 @@ function Sidebar() {
           {finishedGuide ? (
             <>
               <p>
-                Your plot is yours to keep. Use Research at the bottom left to
-                unlock contracts. Erase refunds parts, and Undo reverses a
-                build.
+                You earned one star. Keep the lamp powered for income. Open
+                Research to try Ohm’s law, then unlock Perfect split and your
+                first meter.
               </p>
               <button className="primary" onClick={() => open()}>
                 Continue playing <Play />
@@ -1190,10 +1384,60 @@ function Sidebar() {
       )}
       {panel === "research" && (
         <>
-          <p>
-            Finish your current contract to research the next topic. Build
-            anywhere on your plot.
-          </p>
+          <section>
+            <small>
+              RESEARCH {s.level} · {jobs[s.level - 1][1]}
+            </small>
+            <h3>
+              {jobs[s.level - 1][0]} {s.done.includes(s.level) ? "✓" : ""}
+            </h3>
+            {!s.done.includes(s.level) && (
+              <button
+                className="primary"
+                onClick={() => {
+                  job = s.level;
+                  open();
+                }}
+              >
+                Go to active contract
+              </button>
+            )}
+            {pending() >= 0 ? (
+              <>
+                <p>
+                  Complete the exercises for your unlocked topics before
+                  advancing.
+                </p>
+                <button className="primary" onClick={() => study(pending())}>
+                  Try {labs[pending()].title} →
+                </button>
+              </>
+            ) : (
+              <p>All unlocked exercises complete.</p>
+            )}
+            <button className="list" onClick={() => study(-1)}>
+              Topic checklist <b>{s.studied?.length || 0} / 33</b>
+            </button>
+          </section>
+          {s.level < 14 && (
+            <section>
+              <small>NEXT CONTRACT · {money(reward(s.level + 1))}</small>
+              <h3>{jobs[s.level][0]}</h3>
+              <p>{jobs[s.level][2]}</p>
+              <b>{jobs[s.level][1]}</b>
+              {unlockLabel(s.level + 1) && (
+                <p>New tools · {unlockLabel(s.level + 1)}</p>
+              )}
+              <button
+                className="primary"
+                disabled={!s.done.includes(s.level) || pending() >= 0}
+                onClick={research}
+              >
+                Research & start · £100
+              </button>
+            </section>
+          )}
+          <h3>Contract roadmap</h3>
           {jobs.map((x, i) => (
             <button
               key={i}
@@ -1211,6 +1455,7 @@ function Sidebar() {
             >
               <span>
                 {i + 1}. {x[1]}
+                <small className="unlockLabel">{x[0]}</small>
                 {unlockLabel(i + 1) && (
                   <small className="unlockLabel">{unlockLabel(i + 1)}</small>
                 )}
@@ -1230,6 +1475,9 @@ function Sidebar() {
       )}
       {panel === "book" && (
         <>
+          <button className="list" onClick={() => study(-1)}>
+            Review all topics <BookOpen />
+          </button>
           <button className="primary" onClick={exportCards}>
             Export Anki cards (.csv)
           </button>
@@ -1407,6 +1655,7 @@ function Sidebar() {
   );
 }
 function Guide({ reading }: { reading: number }) {
+  if (coach()) return <Coaching key={s.tutorial + "-" + s.page} />;
   const [k, a, b, title, description] = lessons[s.tutorial];
   const correct = !!solution && s.tutorial === 7;
   return (
@@ -1481,7 +1730,7 @@ function App() {
         "battery",
         ...(s.tutorial >= 1 ? ["lamp"] : []),
         ...(s.tutorial >= 2 ? ["wire"] : []),
-        ...(s.tutorial >= 6 ? ["r"] : []),
+        ...(s.tutorial >= 6 && !coach() ? ["r"] : []),
       ]
     : [
         "",
@@ -1548,13 +1797,17 @@ function App() {
                 }}
               />
               {over ? "Hot! " : ""}
-              {p.k === "lamp" && d
-                ? fmt(mag(d.i), "A")
-                : p.v
-                  ? value(p)
-                  : d
-                    ? fmt(mag(d.u), "V")
-                    : names[p.k]}
+              {intro &&
+              p.k === "lamp" &&
+              (s.tutorial < 6 || (s.tutorial === 6 && (s.page || 0) < 4))
+                ? "Lamp"
+                : p.k === "lamp" && d
+                  ? fmt(mag(d.i), "A")
+                  : p.v
+                    ? value(p)
+                    : d
+                      ? fmt(mag(d.u), "V")
+                      : names[p.k]}
             </button>
           );
         })}
@@ -1630,6 +1883,20 @@ function App() {
             <b className="reward">+{money(reward(job))}</b>
           </div>
           <p>{j[2]}</p>
+          {!done && job > 1 && (
+            <details className="terms">
+              <summary>What does this mean?</summary>
+              <p>{primers[job]}</p>
+            </details>
+          )}
+          {!done && job > 1 && labs.some((l) => l.level === job) && (
+            <button
+              className="list labLink"
+              onClick={() => study(labs.findIndex((l) => l.level === job))}
+            >
+              Learn {j[1]} <BookOpen />
+            </button>
+          )}
           {job === 1 && !done && (
             <>
               <div className="bar">
@@ -1643,7 +1910,8 @@ function App() {
           )}
           {done ? (
             <button className="primary" onClick={() => open("research")}>
-              <Check /> Research
+              <Check />{" "}
+              {s.level < 14 ? "Next · " + jobs[s.level][0] : "Research"}
             </button>
           ) : solution ? (
             <button className="primary" onClick={claim}>
@@ -1673,7 +1941,10 @@ function App() {
         {button("Change angle", <Layers />, () => world.control("tilt", 0.18))}
         {button("Reset view", <Scan />, () => world.control("home"))}
       </div>
-      <div className="hud voltage">
+      <div
+        className="hud voltage"
+        style={{ display: intro && s.tutorial < 2 ? "none" : undefined }}
+      >
         <div>
           <Zap size={15} /> Voltage
         </div>
@@ -1682,11 +1953,15 @@ function App() {
           0 V<span>{fmt(scale / 2, "V")}</span>
           <span>{fmt(scale, "V")}</span>
         </div>
-        <small>Moving dots = current</small>
+        {(!intro || s.tutorial >= 6) && <small>Moving dots = current</small>}
         {ac.length > 0 && <small>Purple = negative</small>}
         <div
           className="wireRead"
-          id="wireRead"
+          id={
+            intro && (s.tutorial < 6 || (s.tutorial === 6 && (s.page || 0) < 4))
+              ? "wireSilent"
+              : "wireRead"
+          }
           style={{ display: "none" }}
         ></div>
       </div>
@@ -1701,12 +1976,13 @@ function App() {
         <div className="paper dock">
           {dock.map((k, i) => (
             <button
+              disabled={!!coach()}
               key={k}
               title={names[k] ? names[k] + " • " + money(cost[k]) : undefined}
               className={
                 tool === k
                   ? "chosen"
-                  : intro && lessons[s.tutorial][0] === k
+                  : intro && !coach() && lessons[s.tutorial][0] === k
                     ? "suggest"
                     : ""
               }
