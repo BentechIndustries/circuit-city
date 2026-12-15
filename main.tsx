@@ -44,7 +44,6 @@ import {
 } from "lucide-react";
 import { createWorld, point } from "./world";
 import {
-  starter,
   mag,
   arg,
   solve,
@@ -59,7 +58,8 @@ import { check, jobs, island } from "./jobs";
 import "@fontsource-variable/nunito-sans";
 import "./style.css";
 const fresh = () => ({
-  parts: starter() as Part[],
+  parts: [] as Part[],
+  tutorial: 0,
   money: 1500,
   level: 1,
   done: [] as number[],
@@ -74,6 +74,93 @@ const fresh = () => ({
 });
 let s: ReturnType<typeof fresh> =
   JSON.parse(localStorage.getItem("ccity4") || "null") || fresh();
+let backup: typeof s | undefined;
+const lessons = [
+  [
+    "battery",
+    "-1,-1",
+    "-1,0",
+    "Place a battery",
+    "A battery creates a voltage difference. This one provides 9 volts.",
+  ],
+  [
+    "lamp",
+    "2,0",
+    "2,1",
+    "Add a lamp",
+    "The lamp turns electrical energy into light. It stays dark until current can flow.",
+  ],
+  [
+    "wire",
+    "-1,-1",
+    "2,-1",
+    "Run a wire",
+    "Connect the positive terminal across the top. Orange shows the higher voltage.",
+  ],
+  [
+    "wire",
+    "2,-1",
+    "2,0",
+    "Reach the lamp",
+    "Join the wire to the lamp. The return path is still open, so current is zero.",
+  ],
+  [
+    "wire",
+    "2,1",
+    "-1,1",
+    "Build the return",
+    "Run a wire from the other side of the lamp back across the plot.",
+  ],
+  [
+    "wire",
+    "-1,1",
+    "-1,0",
+    "Close the loop",
+    "Connect the final gap. Watch the moving lights and the current reading above the lamp.",
+  ],
+  [
+    "r",
+    "0,-1",
+    "1,-1",
+    "Limit the current",
+    "30 milliamps flow through the lamp. Add resistance to bring that down. The resistor replaces a wire segment so all the current passes through it.",
+  ],
+  [
+    "",
+    "",
+    "",
+    "Tune the resistance",
+    "The lamp now draws 7.5 milliamps. We want 10. Select the striped resistor and change its resistance to 600 Ω. Press Enter.",
+  ],
+];
+const guided = () => Number.isInteger(s.tutorial) && s.tutorial >= 0;
+function practice() {
+  if (backup || guided()) return;
+  save();
+  backup = s;
+  s = { ...fresh(), sound: s.sound };
+  job = 1;
+  event = "";
+  history = [];
+  future = [];
+  solution = undefined;
+  world.control("home");
+  choose("");
+  run(true);
+}
+function leaveGuide() {
+  if (backup) {
+    s = backup;
+    backup = undefined;
+    history = [];
+    future = [];
+    job = s.level;
+    run(true);
+  } else s.tutorial = -1;
+  solution = undefined;
+  choose("");
+  save();
+}
 let speed = 1,
   tool = "",
   start = "",
@@ -129,6 +216,7 @@ function notify(t: string) {
 }
 function save() {
   try {
+    if (backup) return;
     localStorage.setItem("ccity4", JSON.stringify(s));
   } catch {
     notify("Storage full. Save unavailable.");
@@ -193,6 +281,13 @@ function choose(k: string) {
   draw();
 }
 function inspect(id: number) {
+  if (
+    guided() &&
+    (s.tutorial !== 7 || s.parts.find((x) => x.id === id)?.k !== "r")
+  ) {
+    notify("Follow the highlighted step or skip the tutorial.");
+    return;
+  }
   sel = id;
   tool = start = "";
   panel = "inspect";
@@ -288,6 +383,7 @@ function edit(ps: Part[], undo = false) {
   return true;
 }
 function undo(redo = false) {
+  if (guided()) return;
   let a = redo ? future : history,
     b = redo ? history : future;
   if (!a.length) return;
@@ -299,6 +395,34 @@ function undo(redo = false) {
   }
 }
 function pick(node: string, id?: number, from?: string) {
+  if (guided() && s.tutorial < 7) {
+    const [k, a, b] = lessons[s.tutorial];
+    if (tool !== k) {
+      notify("Choose " + names[k] + " below.");
+      return;
+    }
+    if (!from && !start && node === a) {
+      start = a;
+      tone();
+      draw();
+      return;
+    }
+    if ((from || start) !== a || node !== b) {
+      if (
+        k === "r" &&
+        s.parts.some((p) => p.id === id && p.a === a && p.b === b)
+      ) {
+        from = a;
+        node = b;
+      } else {
+        start = "";
+        notify("Connect marker 1 to marker 2.");
+        return;
+      }
+    }
+    from = a;
+    start = "";
+  }
   if (tool === "erase") {
     if (id != null) edit(s.parts.filter((p) => p.id !== id));
     return;
@@ -369,13 +493,26 @@ function pick(node: string, id?: number, from?: string) {
     a = n;
   }
   start = "";
-  if (edit(ps) && tool !== "wire") choose("");
+  if (edit(ps)) {
+    if (guided()) {
+      s.tutorial++;
+      msgTime = 0;
+      choose(lessons[s.tutorial][0] === tool ? tool : "");
+      save();
+    } else if (tool !== "wire") choose("");
+  }
 }
 const world = createWorld(map, pick);
 run(true);
 const reward = (j: number) => 150 + j * 50;
 function claim() {
   if (!solution || s.done.includes(job)) return;
+  if (backup) {
+    leaveGuide();
+    notify("Tutorial complete • Your city is restored");
+    return;
+  }
+  s.tutorial = -1;
   let bonus =
     (solution.length <= 3 ? 25 : 0) +
     (solution.reduce((a, p) => a + Math.max(0, data[p.id].power), 0) < 0.1
@@ -396,6 +533,14 @@ function claim() {
   save();
   draw();
 }
+function unlockLabel(n: number) {
+  if (n === 1) return "Battery, Lamp, Wire, Resistor";
+  if (n === 2) return "Meter";
+  return Object.keys(unlock)
+    .filter((k) => unlock[k] === n)
+    .map((k) => names[k])
+    .join(", ");
+}
 function research() {
   if (!s.done.includes(s.level) || s.level === 14 || !spend(100)) return;
   job = ++s.level;
@@ -403,7 +548,13 @@ function research() {
   open("");
   chord();
   save();
-  notify("Research unlocked • " + jobs[job - 1][1]);
+  notify(
+    unlockLabel(job)
+      ? "Unlocked " +
+          unlockLabel(job) +
+          (job >= 4 ? " • Open More to build" : " • Added to toolbar")
+      : "Research unlocked • " + jobs[job - 1][1],
+  );
 }
 function exportCards() {
   let rows = [
@@ -684,6 +835,7 @@ function Inspector({ p }: { p: Part }) {
       <div className="row">
         <button onClick={() => run(true)}>Replay</button>
         <button
+          disabled={guided()}
           onClick={() => {
             edit(s.parts.filter((x) => x !== p));
             open();
@@ -924,7 +1076,12 @@ function Sidebar() {
                 }
               }}
             >
-              {i + 1}. {x[1]}{" "}
+              <span>
+                {i + 1}. {x[1]}
+                {unlockLabel(i + 1) && (
+                  <small className="unlockLabel">{unlockLabel(i + 1)}</small>
+                )}
+              </span>
               {s.done.includes(i + 1) ? (
                 <Check />
               ) : i < s.level ? (
@@ -973,19 +1130,19 @@ function Sidebar() {
         </>
       )}
       {panel === "parts" &&
-        Object.keys(names).map((k) => (
-          <button
-            className="list"
-            key={k}
-            disabled={(unlock[k] || 1) > s.level}
-            onClick={() => choose(k)}
-          >
-            {names[k]}
-            {(unlock[k] || 1) > s.level
-              ? "Research " + unlock[k]
-              : money(cost[k])}
-          </button>
-        ))}
+        Object.keys(names)
+          .filter((k) => (unlock[k] || 1) <= s.level)
+          .map((k) => (
+            <button
+              className="list"
+              key={k}
+              disabled={(unlock[k] || 1) > s.level}
+              onClick={() => choose(k)}
+            >
+              <span>{names[k]}</span>
+              <span>{money(cost[k])}</span>
+            </button>
+          ))}
       {panel === "rating" && (
         <>
           <h3>{s.stars} stars earned</h3>
@@ -1002,6 +1159,11 @@ function Sidebar() {
             restore service.
           </p>
         </>
+      )}
+      {["settings", "help"].includes(panel) && !guided() && (
+        <button className="primary" onClick={practice}>
+          Play tutorial on a practice plot
+        </button>
       )}
       {panel === "settings" && (
         <>
@@ -1026,7 +1188,11 @@ function Sidebar() {
           <button className="list" onClick={() => open("help")}>
             Field guide <HelpCircle />
           </button>
-          <button className="list" onClick={() => open("clear")}>
+          <button
+            disabled={guided()}
+            className="list"
+            onClick={() => open("clear")}
+          >
             Salvage all parts <Eraser />
           </button>
           <p>Autosaves in this browser.</p>
@@ -1082,7 +1248,81 @@ function Sidebar() {
     </aside>
   );
 }
+function Guide({ reading }: { reading: number }) {
+  const [k, a, b, title, description] = lessons[s.tutorial];
+  const correct = !!solution && s.tutorial === 7;
+  return (
+    <>
+      <div className="paper contract guide">
+        <div className="heading">Tutorial · {s.tutorial + 1} / 8</div>
+        <h2>{correct ? "First light!" : title}</h2>
+        <p>
+          {correct
+            ? "9 volts divided by 900 ohms gives 10 milliamps. Your lamp and resistor share the same current."
+            : description}
+        </p>
+        {correct ? (
+          <button className="primary" onClick={claim}>
+            {backup ? "Finish practice" : "Collect £200"}
+          </button>
+        ) : k ? (
+          <strong>
+            {tool !== k
+              ? "Choose " + names[k] + " below."
+              : start
+                ? "Click marker 2."
+                : "Drag 1 to 2 or click both in order."}
+          </strong>
+        ) : (
+          <strong>{num(reading)} mA / 10 mA</strong>
+        )}
+        <div className="bar">
+          <div style={{ width: (s.tutorial + 1) * 12.5 + "%" }} />
+        </div>
+        <button onClick={leaveGuide}>
+          {backup ? "Return to my city" : "Skip tutorial"}
+        </button>
+      </div>
+      {k
+        ? [a, b].map((n, i) => (
+            <div
+              className={"target " + (start === n ? "reached" : "")}
+              data-target={n}
+              key={n}
+            >
+              {i + 1}
+            </div>
+          ))
+        : !correct &&
+          !panel && (
+            <div className="target" data-target="0.5,-1" data-height=".17">
+              ↓
+            </div>
+          )}
+    </>
+  );
+}
 function App() {
+  const intro = guided();
+  const dock = intro
+    ? [
+        "",
+        "battery",
+        ...(s.tutorial >= 1 ? ["lamp"] : []),
+        ...(s.tutorial >= 2 ? ["wire"] : []),
+        ...(s.tutorial >= 6 ? ["r"] : []),
+      ]
+    : [
+        "",
+        "battery",
+        "lamp",
+        "wire",
+        "r",
+        ...(s.level >= 2 ? ["meter"] : []),
+        ...(s.level >= 4 ? ["parts"] : []),
+        "erase",
+      ];
+
   let j = jobs[job - 1],
     done = s.done.includes(job),
     lamp = s.parts.find((p) => p.k === "lamp"),
@@ -1205,48 +1445,57 @@ function App() {
           {button("Settings", <Settings />, () => open("settings"))}
         </div>
       </header>
-      <div className="paper contract">
-        <button className="heading" onClick={() => open("jobs")}>
-          <ClipboardList size={19} />
-          Active contract
-          <ChevronRight size={19} />
-        </button>
-        <div className="row">
-          <h2>{j[0]}</h2>
-          <b className="reward">+{money(reward(job))}</b>
-        </div>
-        <p>{j[2]}</p>
-        {job === 1 && !done && (
-          <>
-            <div className="bar">
-              <div style={{ width: progress + "%" }} />
-            </div>
-            <div className="row">
-              <b>{num(reading)} mA</b>
-              <span>10 mA</span>
-            </div>
-          </>
-        )}
-        {done ? (
-          <button className="primary" onClick={() => open("research")}>
-            <Check /> Research
-          </button>
-        ) : solution ? (
-          <button className="primary" onClick={claim}>
-            Collect {money(reward(job))} <ArrowRight />
-          </button>
-        ) : (
-          <div className="foot">
-            <button onClick={() => open("hint")}>
-              <Lightbulb size={17} />
-              Hint
+      {intro ? (
+        <Guide reading={reading} />
+      ) : (
+        <div className="paper contract">
+          {s.tutorial === undefined && (
+            <button className="practice" onClick={practice}>
+              Play tutorial <ChevronRight size={16} />
             </button>
-            <button onClick={() => open("predict")} disabled={pred != null}>
-              {pred == null ? "Predict +£75" : "Locked"}
-            </button>
+          )}
+          <button className="heading" onClick={() => open("jobs")}>
+            <ClipboardList size={19} />
+            Active contract
+            <ChevronRight size={19} />
+          </button>
+          <div className="row">
+            <h2>{j[0]}</h2>
+            <b className="reward">+{money(reward(job))}</b>
           </div>
-        )}
-      </div>
+          <p>{j[2]}</p>
+          {job === 1 && !done && (
+            <>
+              <div className="bar">
+                <div style={{ width: progress + "%" }} />
+              </div>
+              <div className="row">
+                <b>{num(reading)} mA</b>
+                <span>10 mA</span>
+              </div>
+            </>
+          )}
+          {done ? (
+            <button className="primary" onClick={() => open("research")}>
+              <Check /> Research
+            </button>
+          ) : solution ? (
+            <button className="primary" onClick={claim}>
+              Collect {money(reward(job))} <ArrowRight />
+            </button>
+          ) : (
+            <div className="foot">
+              <button onClick={() => open("hint")}>
+                <Lightbulb size={17} />
+                Hint
+              </button>
+              <button onClick={() => open("predict")} disabled={pred != null}>
+                {pred == null ? "Predict +£75" : "Locked"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <Sidebar />
       <div className="hud camera">
         {button("Zoom in", <Plus />, () => world.control("zoom", 1.18))}
@@ -1268,44 +1517,50 @@ function App() {
         </div>
       </div>
       <footer>
-        <div className="hud library">
-          {button("Research", <FlaskConical />, () => open("research"))}
-          {button("Notebook", <BookOpen />, () => open("book"))}
-          {button("Expand plot", <MapIcon />, () => open("land"))}
-        </div>
+        {!intro && s.done.length > 0 && (
+          <div className="hud library">
+            {button("Research", <FlaskConical />, () => open("research"))}
+            {button("Notebook", <BookOpen />, () => open("book"))}
+            {button("Expand plot", <MapIcon />, () => open("land"))}
+          </div>
+        )}
         <div className="paper dock">
-          {["", "wire", "battery", "r", "lamp", "meter", "parts", "erase"].map(
-            (k, i) => (
-              <button
-                key={k}
-                title={names[k] ? names[k] + " • " + money(cost[k]) : undefined}
-                className={tool === k ? "chosen" : ""}
-                onClick={() => (k === "parts" ? open(k) : choose(k))}
-              >
-                {i === 0 ? (
-                  <MousePointer2 fill="white" />
-                ) : i === 6 ? (
-                  <Grid2x2 />
-                ) : i === 7 ? (
-                  <Eraser color="#d4744f" />
-                ) : (
-                  <img draggable={false} src={world.icons[k]} />
-                )}
-                <span>
-                  {names[k] ||
-                    ["Select", "", "", "", "", "", "More", "Erase"][i]}
-                </span>
-              </button>
-            ),
-          )}
+          {dock.map((k, i) => (
+            <button
+              key={k}
+              title={names[k] ? names[k] + " • " + money(cost[k]) : undefined}
+              className={
+                tool === k
+                  ? "chosen"
+                  : intro && lessons[s.tutorial][0] === k
+                    ? "suggest"
+                    : ""
+              }
+              onClick={() => (k === "parts" ? open(k) : choose(k))}
+            >
+              {i === 0 ? (
+                <MousePointer2 fill="white" />
+              ) : k === "parts" ? (
+                <Grid2x2 />
+              ) : k === "erase" ? (
+                <Eraser color="#d4744f" />
+              ) : (
+                <img draggable={false} src={world.icons[k]} />
+              )}
+              <span>
+                {names[k] ||
+                  (k === "parts" ? "More" : k === "erase" ? "Erase" : "Select")}
+              </span>
+            </button>
+          ))}
         </div>
         <div className="hud library right">
-          {button("Undo", <Undo2 />, () => undo())}
-          {button("Redo", <Redo2 />, () => undo(true))}
+          {!intro && button("Undo", <Undo2 />, () => undo())}
+          {!intro && button("Redo", <Redo2 />, () => undo(true))}
           {button("Field guide", <HelpCircle />, () => open("help"))}
         </div>
       </footer>
-      {(err || now < msgTime || tool || event || !speed) && (
+      {(err || now < msgTime || (!intro && tool) || event || !speed) && (
         <div className="hud toast">
           {err ||
             (now < msgTime
@@ -1365,7 +1620,7 @@ function loop(t: number) {
         Math.min(1, (-Math.cos(((s.day - 60) * Math.PI) / 180) - 0.05) * 2),
       )
     : 0;
-  if (time > nextEvent) {
+  if (!guided() && time > nextEvent) {
     event = Math.random() < 0.5 ? "Heatwave" : "Surge";
     eventTime = time + 18;
     nextEvent = time + 125 + Math.random() * 90;
@@ -1394,7 +1649,8 @@ function loop(t: number) {
             data[p.id]?.power > 0.001 &&
             data[p.id].power <= 0.5,
         ).length;
-    if (time - lastPay >= 5) {
+    if (guided()) rate = 0;
+    if (!guided() && time - lastPay >= 5) {
       s.money += rate;
       lastPay = time;
     }

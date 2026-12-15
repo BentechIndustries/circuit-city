@@ -867,3 +867,86 @@ a {
 .sketch {
   background: #f6f9fc;
 }
+.target {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #116caa;
+  color: white;
+  border: 3px solid white;
+  font-size: 18px;
+  font-weight: 950;
+  box-shadow: 0 3px 8px #152a43aa;
+  animation: mark 1.6s infinite;
+}
+.target.reached {
+  background: #15885d;
+}
+@keyframes mark {
+  50% {
+    box-shadow:
+      0 0 0 10px #ffda6677,
+      0 2px 6px #242f46;
+  }
+}
+.guide strong {
+  color: #ffdb86;
+  font-size: 14px;
+}
+.guide .bar {
+  margin-top: 16px;
+}
+.guide button:not(.primary) {
+  font-size: 12px;
+  color: #bbcde0;
+  padding: 4px 0;
+}
+.dock .suggest {
+  background: #354959;
+  box-shadow: inset 0 0 0 2px #f7c458;
+}
+.practice {
+  color: #ffdb86;
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  width: 100%;
+  background: #ffffff15;
+}
+.library.right {
+  margin-left: auto;
+}
+@media (max-width: 750px) {
+  .dock {
+    justify-content: center;
+  }
+  .dock button {
+    flex: 1;
+    max-width: 78px;
+  }
+  .guide {
+    top: 64px;
+  }
+  .guide p {
+    font-size: 11px;
+  }
+  .guide h2 {
+    font-size: 16px;
+  }
+}
+.unlockLabel {
+  display: block;
+  color: #316d9d;
+  font-weight: 700;
+  margin-top: 3px;
+}
+.side .list {
+  gap: 12px;
+}
+.side .list span:last-child {
+  white-space: nowrap;
+}

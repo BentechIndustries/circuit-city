@@ -1,4 +1,3 @@
-import { substrate, plot } from "./board";
 // Canvas projection for browsers with hardware acceleration disabled.
 import * as T from "three";
 import { voltageColour, type Part, type Data, mag } from "./sim";
@@ -41,28 +40,94 @@ export class CanvasBoard {
       b.width = w;
       b.height = h;
       let c = b.getContext("2d")!;
-      const [x, y] = proj(0, 0),
-        [a, b1] = proj(1, 0),
-        [u, v] = proj(0, 1);
-      c.save();
-      c.setTransform(
-        (a - x) / 256,
-        (b1 - y) / 256,
-        (u - x) / 256,
-        (v - y) / 256,
-        x,
-        y,
-      );
-      c.fillStyle = c.createPattern(substrate(), "repeat")!;
-      c.fillRect(-10000, -10000, 20000, 20000);
-      c.drawImage(
-        plot(land),
-        (-1.5 - land) * 256,
-        (-1.5 - land) * 256,
-        (4 + land * 2) * 256,
-        (3 + land * 2) * 256,
-      );
-      c.restore();
+      c.fillStyle = "#88ad69";
+      c.fillRect(0, 0, w, h);
+      let seed = 55,
+        r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      let trees: number[][] = [];
+      const river = (z: number) => land + 3.63 + Math.sin(z * 0.88) * 0.59;
+      for (let i = 0; i < 22000; i++) {
+        let x = (r() - 0.5) * 32,
+          z = (r() - 0.5) * 32,
+          [u, v] = proj(x, z),
+          s = size * (0.09 + 0.49 * r());
+        if (u < -s || u > w + s || v < -s || v > h + s) continue;
+        c.fillStyle = i % 2 ? "#62984817" : "#fff0831f";
+        c.beginPath();
+        c.ellipse(u, v, s * 0.55, s * 0.4, 0, 0, 7);
+        c.fill();
+        if (
+          (Math.abs(x - 0.5) > 1.94 + land || Math.abs(z) > 1.53 + land) &&
+          Math.abs(x - river(z)) > 0.69 &&
+          r() > 0.81 &&
+          Math.cos(x * 4) + Math.sin(z * 3) > -0.55
+        )
+          trees.push([u, v, s]);
+        else {
+          c.fillStyle = i % 4 ? "#729d4f" : "#fff9ca";
+          c.fillRect(u, v, size * 0.014, size * 0.017);
+        }
+      }
+      for (let [color, width] of [
+        ["#d7cb8f", 1.15],
+        ["#7be3cf", 1],
+        ["#3ebcc4", 0.81],
+      ] as const) {
+        c.strokeStyle = color;
+        c.lineWidth = width * size;
+        c.beginPath();
+        for (let z = -20; z < 20; z += 0.1) c.lineTo(...proj(river(z), z));
+        c.stroke();
+      }
+      c.lineWidth = 1;
+      c.strokeStyle = "#fffff966";
+      for (let i = -1 - land; i <= 2 + land; i++) {
+        c.beginPath();
+        c.moveTo(...proj(i, -1.43 - land));
+        c.lineTo(...proj(i, 1.43 + land));
+        c.stroke();
+        for (let j = -1 - land; j <= 1 + land; j++) {
+          c.beginPath();
+          c.moveTo(...proj(-1.43 - land, j));
+          c.lineTo(...proj(2.43 + land, j));
+          c.stroke();
+          c.fillStyle = "#fffde5";
+          c.beginPath();
+          c.arc(...proj(i, j), 0.042 * size, 0, 7);
+          c.fill();
+        }
+      }
+      trees
+        .sort((a, b) => a[1] - b[1])
+        .forEach(([u, v, s]) => {
+          c.save();
+          c.translate(u, v);
+          c.scale(s, s);
+          c.fillStyle = "#28563c50";
+          c.beginPath();
+          c.ellipse(0.11, 0, 0.42, 0.17, -0.42, 0, 7);
+          c.fill();
+          c.fillStyle = "#855b39";
+          c.fillRect(-0.04, -0.28, 0.08, 0.28);
+          for (let i = 0; i < 3; i++) {
+            c.fillStyle = ["#186553", "#28805b", "#42a25e"][i];
+            let a = 0.35 - 0.06 * i,
+              y = -0.16 - i * 0.21;
+            c.beginPath();
+            c.moveTo(-a, y);
+            c.lineTo(0, y - 0.55);
+            c.lineTo(a, y);
+            c.lineTo(0, y + 0.09);
+            c.fill();
+            c.fillStyle = "#ffff9c38";
+            c.beginPath();
+            c.moveTo(-a, y);
+            c.lineTo(0, y - 0.55);
+            c.lineTo(-0.05, y + 0.06);
+            c.fill();
+          }
+          c.restore();
+        });
     }
     if (!icon) {
       ctx.drawImage(this.background, 0, 0);

@@ -1,4 +1,3 @@
-import { substrate, plot } from "./board";
 import { CanvasBoard } from "./fallback";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -346,35 +345,229 @@ export const point = (s: string) => {
   return new V(x, 0, z);
 };
 function landscape(scene: T.Scene, land: number) {
-  const group = new T.Group();
+  let group = new T.Group();
   scene.add(group);
-  let surface = new T.CanvasTexture(substrate());
-  surface.colorSpace = T.SRGBColorSpace;
-  surface.wrapS = surface.wrapT = T.RepeatWrapping;
-  surface.repeat.set(9, 9);
-  surface.anisotropy = 4;
-  let outline = new T.CanvasTexture(plot(land));
-  outline.colorSpace = T.SRGBColorSpace;
-  outline.anisotropy = 4;
-  for (let [tex, w, h, y] of [
-    [surface, 72, 72, -0.004],
-    [outline, 4 + 2 * land, 3 + 2 * land, 0],
-  ] as const) {
-    let m = mesh(
+  let seed = 725,
+    rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const batches = new Map<
+    string,
+    { geo: T.BufferGeometry; mat: T.Material; ms: T.Matrix4[]; cs: T.Color[] }
+  >();
+  const cube = new T.BoxGeometry(),
+    stone = new T.DodecahedronGeometry(),
+    cone = new T.CylinderGeometry(0.06, 1, 1, 8),
+    trunk = new T.CylinderGeometry(1, 1, 1, 7),
+    plane = new T.PlaneGeometry();
+  let shadow = new T.MeshBasicMaterial({
+    map: blur,
+    transparent: true,
+    opacity: 0.32,
+    color: 0x183524,
+    depthWrite: false,
+  });
+  let mat = new T.MeshStandardMaterial({ flatShading: true });
+  function add(
+    geo: T.BufferGeometry,
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    rot = 0,
+    material: T.Material = mat,
+  ) {
+    let key = geo.uuid + material.uuid;
+    if (!batches.has(key))
+      batches.set(key, { geo, mat: material, ms: [], cs: [] });
+    let b = batches.get(key)!;
+    b.ms.push(
+      new T.Matrix4().compose(
+        new V(x, y, z),
+        new T.Quaternion().setFromEuler(
+          new T.Euler(geo === plane ? -pi / 2 : 0, rot, 0),
+        ),
+        new V(w, h, d),
+      ),
+    );
+    b.cs.push(new T.Color(c));
+  }
+  let cv = document.createElement("canvas");
+  cv.width = cv.height = 1024;
+  let ctx = cv.getContext("2d")!;
+  ctx.fillStyle = "#87ad68";
+  ctx.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 45000; i++) {
+    ctx.fillStyle =
+      rand() > 0.5 ? "rgba(228,243,119,.088)" : "rgba(37,111,65,.068)";
+    let r = i < 500 ? rand() * 90 : i < 3800 ? rand() * 20 : rand() * 3;
+    ctx.beginPath();
+    ctx.arc(rand() * 1024, rand() * 1024, r, 0, pi * 2);
+    ctx.fill();
+  }
+  let tx = new T.CanvasTexture(cv);
+  tx.colorSpace = T.SRGBColorSpace;
+  tx.wrapS = tx.wrapT = T.RepeatWrapping;
+  tx.repeat.set(9, 9);
+  let ground = mesh(
+    group,
+    new T.PlaneGeometry(54, 54),
+    new T.MeshStandardMaterial({ map: tx }),
+    0,
+    -0.006,
+    0,
+  );
+  ground.rotation.x = -pi / 2;
+  ground.castShadow = false;
+  const river = (z: number) =>
+    3.54 + land + 0.54 * Math.sin(z * 1.1 + 0.4) + 0.19 * Math.sin(z * 2.2);
+  let banks = [-0.15, -0.08, 0, 0.07, 0.17, 0.85, 0.95, 1, 1.08, 1.15],
+    ys = [0.001, 0.028, 0.033, 0.009, 0.009, 0.009, 0.009, 0.033, 0.028, 0.001];
+  for (let i = 0; i < banks.length - 1; i++) {
+    let verts: number[] = [],
+      idx: number[] = [];
+    for (let t = 0; t < 301; t++) {
+      let z = t / 10 - 15;
+      for (let j of [i, i + 1])
+        verts.push(
+          river(z) + banks[j] + (j < 4 ? -0.028 : 0.028) * Math.sin(z * 17),
+          ys[j],
+          z,
+        );
+      let a = t * 2;
+      if (t) idx.push(a - 2, a, a - 1, a, a + 1, a - 1);
+    }
+    let geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    mesh(
       group,
-      new T.PlaneGeometry(w, h),
-      new T.MeshStandardMaterial({
-        map: tex,
-        transparent: y === 0,
-        roughness: 0.68,
-        metalness: 0.12,
-      }),
-      0.5,
-      y,
+      geo,
+      [
+        0x92be60, 0xe4d291, 0xaf9266, 0x64d5cb, 0x33b6c2, 0x64d5cb, 0xaf9266,
+        0xe4d291, 0x92be60,
+      ][i],
+      0,
+      0,
       0,
     );
-    m.rotation.x = -pi / 2;
-    m.castShadow = false;
+  }
+  for (let i = 0; i < 260; i++) {
+    let z = rand() * 20 - 10;
+    add(
+      cube,
+      0xa6efe0,
+      river(z) + 0.15 + rand() * 0.68,
+      0.012,
+      z,
+      0.024 + rand() * 0.1,
+      0.004,
+      0.009,
+    );
+  }
+  for (let i = 0; i < 4200; i++) {
+    let x = rand() * 24 - 12,
+      z = rand() * 24 - 12,
+      s = 0.12 + rand() ** 2 * 0.52,
+      b = x - river(z);
+    if (b > 0 && b < 1) continue;
+    let inside = Math.abs(x - 0.5) < 1.93 + land && Math.abs(z) < 1.58 + land;
+    if (
+      !inside &&
+      i < 1700 &&
+      Math.sin(x * 4 + z) + Math.cos(z * 4 - x) > -0.6 &&
+      Math.abs(b - 0.5) > 0.63
+    ) {
+      add(plane, 0xffffff, x, 0.004, z, s * 1.4, s * 1.4, 1, 0, shadow);
+      add(trunk, 0x825537, x, 0.16 * s, z, 0.058 * s, 0.35 * s, 0.058 * s);
+      let c = [0x278259, 0x18725a, 0x419451, 0x3d935f, 0x298969][i % 5];
+      for (let j = 0; j < 3; j++)
+        add(
+          cone,
+          new T.Color(c).multiplyScalar(1 + j * 0.2).getHex(),
+          x,
+          (0.38 + j * 0.22) * s,
+          z,
+          (0.36 - j * 0.057) * s,
+          s * 0.56,
+          (0.36 - j * 0.057) * s,
+          rand() * 4,
+        );
+    } else if (!inside && i % 4 === 0) {
+      add(
+        stone,
+        i % 3 ? 0xaeb4a2 : 0x838e86,
+        x,
+        0.04 * s,
+        z,
+        s * 0.34,
+        s * 0.28,
+        s * 0.27,
+        rand() * 4,
+      );
+    } else
+      for (let j = 0; j < 5; j++) {
+        let a = x + rand() * 0.16,
+          h = z + rand() * 0.15;
+        add(cone, 0x79af46, a, 0.016, h, 0.012, 0.055, 0.012);
+        if (i % 3 === 0)
+          add(
+            stone,
+            j % 3 ? 0xfffacd : 0xffba30,
+            a,
+            0.047,
+            h,
+            0.014,
+            0.012,
+            0.014,
+          );
+      }
+  }
+  for (let { geo, mat, ms, cs } of batches.values()) {
+    let inst = new T.InstancedMesh(geo, mat, ms.length);
+    ms.forEach((m, i) => {
+      inst.setMatrixAt(i, m);
+      inst.setColorAt(i, cs[i]);
+    });
+    inst.castShadow = mat !== shadow;
+    inst.receiveShadow = true;
+    group.add(inst);
+  }
+  const grid = new T.MeshBasicMaterial({
+    color: 0xf6ffdb,
+    transparent: true,
+    opacity: 0.48,
+  });
+  for (let i = -1 - land; i <= 2 + land; i++)
+    box(group, grid, i, 0.004, 0, 0.007, 0.002, 2.82 + 2 * land);
+  for (let i = -1 - land; i <= 1 + land; i++)
+    box(group, grid, 0.5, 0.004, i, 3.82 + 2 * land, 0.002, 0.007);
+  for (let i = -1 - land; i <= 2 + land; i++)
+    for (let j = -1 - land; j <= 1 + land; j++)
+      cyl(group, white, i, 0.006, j, 0.042, 0.012);
+  for (let [x, z, dx, dz] of [
+    [-1.44 - land, -1.44 - land, 3.88 + 2 * land, 0],
+    [-1.44 - land, 1.44 + land, 3.88 + 2 * land, 0],
+    [-1.44 - land, -1.44 - land, 0, 2.88 + 2 * land],
+    [2.44 + land, -1.44 - land, 0, 2.88 + 2 * land],
+  ]) {
+    let n = Math.round((dx + dz) * 7);
+    for (let i = 0; i < n; i++)
+      addDotted(x + (dx * i) / n, z + (dz * i) / n, dx, dz);
+  }
+  function addDotted(x: number, z: number, dx: number, dz: number) {
+    box(
+      group,
+      grid,
+      x,
+      0.008,
+      z,
+      dx ? 0.086 : 0.012,
+      0.002,
+      dz ? 0.086 : 0.012,
+    );
   }
   return group;
 }
@@ -735,6 +928,13 @@ export function createWorld(
       }
     }
     scene.userData = { parts, data, land, night, phase, scale, start, models };
+    for (const el of document.querySelectorAll<HTMLElement>("[data-target]")) {
+      const q = point(el.dataset.target!);
+      q.y = Number(el.dataset.height || 0.09);
+      q.project(cam);
+      el.style.left = ((q.x + 1) * innerWidth) / 2 + "px";
+      el.style.top = ((1 - q.y) * innerHeight) / 2 + "px";
+    }
     renderer.render(scene, cam);
   }
   return { icons, control, rebuild, frame };
