@@ -13,27 +13,27 @@ export const jobs = [
   [
     "Perfect split",
     "Voltage dividers",
-    "Drop 9 V to 3 V across the second of two series resistors.",
-    "V₂ = V × R₂ / (R₁ + R₂)",
-    "Replace the lamp with a resistor.",
-    "Use 600 Ω above 300 Ω. Either orientation works.",
-    "The larger resistance gets the larger share of the voltage.",
+    "Keep your lamp. Add a second resistor in series so each resistor and the lamp drops 3 V.",
+    "Voltage share = 9 V × resistance / total resistance",
+    "Click an existing wire with Resistor selected. The lamp also acts as a resistor. Equal resistances share voltage equally.",
+    "Keep the 300 Ω lamp. Set both resistors to 300 Ω. The total stays at 900 Ω, so the lamp still draws 10 mA.",
+    "In series the same current flows through every part. A larger resistance takes a larger share of the voltage. Three equal parts share 9 volts equally.",
     "direct-current/chpt-6/voltage-divider-circuits/",
   ],
   [
     "Double duty",
     "Kirchhoff’s laws",
-    "Split 20 mA into two parallel branches of 10 mA each at 9 V.",
+    "Keep the first branch. Add a second lamp in parallel so each branch draws 10 mA from the same 9 V battery.",
     "I in = Σ I out",
-    "Draw a second path between the two battery terminals.",
-    "Use a 900 Ω resistor in each path. Wires join at dots.",
+    "Start on the orange wire before the first resistor. Make a new path to the blue return. Leave the original path untouched.",
+    "On the tutorial plot, go down the first interior column. Place a 600 Ω resistor above a 300 Ω lamp. They meet at the middle dot. Each branch now totals 900 Ω.",
     "Charge cannot pile up at a junction. Voltages sum to zero around a loop.",
     "direct-current/chpt-6/kirchhoffs-current-law-kcl/",
   ],
   [
     "Slow glow",
     "Capacitors",
-    "Make a 10 ms charging timer with a battery, resistor and capacitor.",
+    "Build a separate 10 ms timer on open land with a new battery, resistor and capacitor. Keep your lamps running.",
     "τ = R × C",
     "Keep just one series loop. Watch the blue tank fill.",
     "1,000 Ω × 10 microfarads = 10 milliseconds.",
@@ -151,7 +151,48 @@ export function island(parts: Part[], p: Part) {
       }
   return parts.filter((x) => set.has(x.a) && set.has(x.b));
 }
-export function check(level: number, all: Part[], data: Data, hz: number) {
+// Follow each unbranched path from the positive rail to the return.
+// Ideal wires merge contact points. Probes draw no current.
+export function paths(parts: Part[], src: Part) {
+  const nodes = new Map<string, string>();
+  const root = (n: string): string => {
+    const parent = nodes.get(n);
+    return parent && parent !== n ? root(parent) : n;
+  };
+  for (const p of parts) if (p.k === "wire") nodes.set(root(p.a), root(p.b));
+  const plus = root(src.a),
+    minus = root(src.b);
+  const edges = parts.filter(
+    (p) => p !== src && !["wire", "meter", "scope", "sweep"].includes(p.k),
+  );
+  const at = (n: string) =>
+    edges.filter((p) => root(p.a) === n || root(p.b) === n);
+  const result: Part[][] = [];
+  for (const first of at(plus)) {
+    let n = plus,
+      p: Part | undefined = first;
+    const path: Part[] = [];
+    while (p && !path.includes(p)) {
+      path.push(p);
+      n = root(p.a) === n ? root(p.b) : root(p.a);
+      if (n === minus) {
+        result.push(path);
+        break;
+      }
+      if (n === plus) break;
+      const next = at(n).filter((x) => x !== p);
+      p = next.length === 1 ? next[0] : undefined;
+    }
+  }
+  return result;
+}
+export function check(
+  level: number,
+  all: Part[],
+  data: Data,
+  hz: number,
+  previouslyPaid = false,
+) {
   const near = (x: number, y: number) =>
     Math.abs(x - y) <= Math.max(1e-6, Math.abs(y) * 0.002);
   let gen = all.find((p) => p.k === "gen");
@@ -191,22 +232,41 @@ export function check(level: number, all: Part[], data: Data, hz: number) {
     let pass = false;
     switch (level) {
       case 1:
-        pass = m && near(U(src), 9) && near(I(m), 0.01) && !!r;
-        break;
-      case 2:
         pass =
+          near(U(src), 9) &&
+          !!r &&
+          group.some((x) => x.k === "lamp" && near(I(x), 0.01));
+        break;
+      case 2: {
+        const split = paths(all, src).some(
+          (path) =>
+            path.length === 3 &&
+            path.filter((x) => x.k === "r").length === 2 &&
+            path.some((x) => x.k === "lamp") &&
+            path.every((x) => near(U(x), 3) && near(I(x), 0.01)),
+        );
+        const old =
+          previouslyPaid &&
           res.length === 2 &&
           series(...res) &&
-          near(U(src), 9) &&
           res.some((x) => near(U(x), 3));
+        pass = near(U(src), 9) && (split || old);
         break;
-      case 3:
-        pass =
-          near(U(src), 9) &&
+      }
+      case 3: {
+        const branches = paths(all, src).filter(
+          (path) =>
+            path.filter((x) => x.k === "lamp").length === 1 &&
+            path.every((x) => ["r", "lamp"].includes(x.k) && near(I(x), 0.01)),
+        );
+        const old =
+          previouslyPaid &&
           near(I(src), 0.02) &&
           group.filter((x) => x !== src && near(I(x), 0.01) && near(U(x), 9))
             .length === 2;
+        pass = near(U(src), 9) && (branches.length >= 2 || old);
         break;
+      }
       case 4:
       case 5: {
         if (!r || !(level === 4 ? c : l) || group.length !== 3) break;

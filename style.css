@@ -1135,3 +1135,18 @@ summary {
 .guide .choices {
   margin-top: 8px;
 }
+.extension {
+  background: #142132;
+  padding: 8px 10px;
+  border-radius: 7px;
+  margin: 6px 0;
+}
+.extension .row {
+  padding: 2px 0;
+  color: #d6e7fb;
+  font-size: 13px;
+}
+.extension b {
+  font-variant-numeric: tabular-nums;
+  color: #ffda7f;
+}

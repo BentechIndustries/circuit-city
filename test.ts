@@ -3,8 +3,8 @@ import { solve, starter, mag, type Part } from "./sim";
 import assert from "node:assert/strict";
 let tests: [number, string, number, ...[string, number][]][] = [
   [0, "battery", 9, ["r", 600], ["lamp", 300]],
-  [0, "battery", 9, ["r", 600], ["r", 300]],
-  [0, "battery", 9, ["r", 900], ["r", 900]],
+  [0, "battery", 9, ["r", 300], ["r", 300], ["lamp", 300]],
+  [0, "battery", 9, ["lamp", 900], ["lamp", 900]],
   [0, "battery", 9, ["r", 1000], ["c", 10]],
   [0, "battery", 1, ["r", 100], ["l", 100]],
   [1000, "gen", Math.SQRT2, ["lamp", 300]],
@@ -88,3 +88,28 @@ labs.forEach((l, i) => {
   );
 });
 console.log("✓ 33 linked exercises and their calculated targets");
+
+// Play through the starter plot without removing the battery, lamp or existing resistor.
+const originalLamp = s.find((p) => p.k === "lamp")!;
+const divider = s.map((p) =>
+  p.id === 2 ? { ...p, v: 300 } : p.id === 3 ? { ...p, k: "r", v: 300 } : p,
+);
+const both = divider.concat([
+  { id: 11, k: "r", v: 600, a: "0,-1", b: "0,0" },
+  { id: 12, k: "lamp", v: 300, a: "0,0", b: "0,1" },
+]);
+for (const [i, city] of [s, divider, both].entries()) {
+  const d = solve(city);
+  assert(city.includes(originalLamp));
+  assert(Math.abs(mag(d[originalLamp.id].i) - 0.01) < 1e-10);
+  for (let n = 1; n <= 3; n++) assert.equal(!!check(n, city, d, 0), n <= i + 1);
+  if (i > 0)
+    for (const id of [2, 3, 5]) assert(Math.abs(mag(d[id].u) - 3) < 1e-10);
+  if (i === 2) assert(Math.abs(mag(d[0].i) - 0.02) < 1e-10);
+}
+const wrong = both.map((p) => (p.id === 11 ? { ...p, v: 900 } : p));
+assert(!check(3, wrong, solve(wrong), 0));
+assert(check(2, wrong, solve(wrong), 0));
+console.log(
+  "✓ First light → Perfect split → Double duty, three simultaneous payouts",
+);

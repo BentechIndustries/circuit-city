@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { labs, primers } from "./labs";
 import { pages, Sketch, Experiment } from "./lessons";
 import { CircuitSketch } from "./diagrams";
@@ -739,6 +740,12 @@ function research() {
   }
   if (!spend(100)) return;
   job = ++s.level;
+  if (job === 4 && s.land === 0) {
+    s.land = 1;
+    run(true);
+    world.control("home");
+    world.control("zoom", 0.7);
+  }
   solution = undefined;
   pred = undefined;
   hint = 0;
@@ -1428,6 +1435,9 @@ function Sidebar() {
               <h3>{jobs[s.level][0]}</h3>
               <p>{jobs[s.level][2]}</p>
               <b>{jobs[s.level][1]}</b>
+              {s.level === 3 && s.land === 0 && (
+                <p>Includes a free plot expansion for your new timer.</p>
+              )}
               {unlockLabel(s.level + 1) && (
                 <p>New tools · {unlockLabel(s.level + 1)}</p>
               )}
@@ -1724,6 +1734,80 @@ function Guide({ reading }: { reading: number }) {
     </>
   );
 }
+function Extension({ level }: { level: number }) {
+  const battery = s.parts.find((p) => p.k === "battery");
+  if (!battery) return <p>Begin with a 9 V battery.</p>;
+  const group = island(s.parts, battery);
+  const lamps = group.filter((p) => p.k === "lamp");
+  const resistors = group.filter((p) => p.k === "r");
+  const parts =
+    level === 2
+      ? [...lamps.slice(0, 1), ...resistors.slice(0, 2)]
+      : lamps.slice(0, 2);
+  const tutorial =
+    battery.a === "-1,-1" &&
+    battery.b === "-1,0" &&
+    lamps.some((p) => p.a === "2,0" && p.b === "2,1");
+  const spots =
+    level === 2
+      ? [["1,-1", "2,-1", "r"]]
+      : [
+          ["0,-1", "0,0", "r"],
+          ["0,0", "0,1", "lamp"],
+        ];
+  return (
+    <>
+      <div className="extension">
+        {parts.map((p, i) => (
+          <div className="row" key={p.id}>
+            <span>
+              {names[p.k]} {p.k === "r" ? i : level === 3 ? i + 1 : ""}
+            </span>
+            <b>
+              {data[p.id]
+                ? level === 2
+                  ? fmt(mag(data[p.id].u), "V")
+                  : fmt(mag(data[p.id].i), "A")
+                : "—"}
+            </b>
+          </div>
+        ))}
+        {level === 3 && (
+          <div className="row">
+            <span>Battery total</span>
+            <b>{data[battery.id] ? fmt(mag(data[battery.id].i), "A") : "—"}</b>
+          </div>
+        )}
+      </div>
+      {tutorial &&
+        spots.map(([a, b, k]) => {
+          const occupied = s.parts.find(
+            (p) => [p.a, p.b].includes(a) && [p.a, p.b].includes(b),
+          );
+          if (
+            tool !== k ||
+            (occupied && occupied.k !== "wire") ||
+            (level === 2 && resistors.length >= 2) ||
+            (level === 3 && lamps.length >= 2 && resistors.length >= 3)
+          )
+            return null;
+          return createPortal(
+            <div
+              className="target"
+              data-target={[
+                (point(a).x + point(b).x) / 2,
+                (point(a).z + point(b).z) / 2,
+              ].join(",")}
+            >
+              +
+            </div>,
+            document.body,
+            a,
+          );
+        })}
+    </>
+  );
+}
 function App() {
   if (menu) return <Menu />;
   const intro = guided();
@@ -1900,6 +1984,7 @@ function App() {
               Learn {j[1]} <BookOpen />
             </button>
           )}
+          {!done && (job === 2 || job === 3) && <Extension level={job} />}
           {job === 1 && !done && (
             <>
               <div className="bar">
@@ -2110,7 +2195,7 @@ function loop(t: number) {
   if (t - lastUI > 100) {
     lastUI = t;
     solution = check(job, s.parts, data, s.hz);
-    live = s.done.filter((n) => check(n, s.parts, data, s.hz));
+    live = s.done.filter((n) => check(n, s.parts, data, s.hz, true));
     rate =
       5 * live.length +
       2 *
