@@ -7,6 +7,8 @@ export type Part = {
   q?: boolean;
   inv?: boolean;
   phase?: number;
+  input?: number;
+  hz?: number;
 };
 export const names: Record<string, string> = {
   wire: "Wire",
@@ -43,17 +45,21 @@ export const cost: Record<string, number> = {
   battery: 50,
   r: 15,
   lamp: 30,
-  meter: 25,
-  c: 35,
-  l: 40,
-  gen: 75,
-  scope: 90,
-  sweep: 100,
-  amp: 120,
-  rf: 150,
-  piezo: 200,
+  meter: 45,
+  c: 90,
+  l: 110,
+  gen: 165,
+  scope: 180,
+  sweep: 235,
+  amp: 320,
+  rf: 425,
+  piezo: 520,
 };
+export const income = (contracts: number, lamps: number) =>
+  2 * contracts + lamps;
+export const reward = (j: number) => 150 + j * 50;
 export const unlock: Record<string, number> = {
+  meter: 2,
   c: 4,
   l: 5,
   gen: 6,
@@ -107,6 +113,7 @@ const inv = ([x, y]: number[]) => [x / (x * x + y * y), -y / (x * x + y * y)];
 export const sub = ([a, b]: number[], [c, d]: number[]) => [a - c, b - d];
 export const zero = [0, 0];
 export type Reading = {
+  full?: number;
   u: number[];
   i: number[];
   a: number[];
@@ -272,4 +279,43 @@ export function voltageColour(v: number, scale: number) {
         ((a >> bit) & 255) * (1 - t + n) + ((b >> bit) & 255) * (t - n),
       ) << bit;
   return c;
+}
+
+// A direct wire path joins both terminals into the same electrical node.
+export function wireShort(parts: Part[]) {
+  const adj = new Map<string, string[]>();
+  for (const p of parts)
+    if (p.k === "wire") {
+      for (const [a, b] of [
+        [p.a, p.b],
+        [p.b, p.a],
+      ]) {
+        if (!adj.has(a)) adj.set(a, []);
+        adj.get(a)!.push(b);
+      }
+    }
+  for (const ideal of [true, false])
+    for (const part of parts) {
+      if (
+        !(
+          ideal
+            ? ["battery", "gen", "amp"]
+            : ["rf", "r", "lamp", "c", "l", "piezo"]
+        ).includes(part.k)
+      )
+        continue;
+      const queue = [part.a],
+        parent = new Map([[part.a, part.a]]);
+      for (let i = 0; i < queue.length && !parent.has(part.b); i++) {
+        for (const n of adj.get(queue[i]) || [])
+          if (!parent.has(n)) {
+            queue.push(n);
+            parent.set(n, queue[i]);
+          }
+      }
+      if (!parent.has(part.b)) continue;
+      const nodes = [part.b];
+      while (nodes[0] !== part.a) nodes.unshift(parent.get(nodes[0])!);
+      return { part, nodes, ideal };
+    }
 }

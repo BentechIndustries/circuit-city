@@ -1,3 +1,4 @@
+import { buildable, riverX } from "./terrain";
 // Canvas projection for browsers with hardware acceleration disabled.
 import * as T from "three";
 import { voltageColour, type Part, type Data, mag } from "./sim";
@@ -33,7 +34,10 @@ export class CanvasBoard {
       start = "",
       models,
     } = scene.userData;
-    let key = cam.matrixWorld.elements.join() + [size, land];
+    let key =
+      cam.matrixWorld.elements.join() +
+      [size, land] +
+      parts.map((p: Part) => p.id).join();
     if (!icon && key !== this.key) {
       this.key = key;
       let b = this.background;
@@ -45,7 +49,7 @@ export class CanvasBoard {
       let seed = 55,
         r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
       let trees: number[][] = [];
-      const river = (z: number) => land + 3.63 + Math.sin(z * 0.88) * 0.59;
+      const river = (z: number) => riverX(z, land);
       for (let i = 0; i < 22000; i++) {
         let x = (r() - 0.5) * 32,
           z = (r() - 0.5) * 32,
@@ -60,6 +64,9 @@ export class CanvasBoard {
           (Math.abs(x - 0.5) > 1.94 + land || Math.abs(z) > 1.53 + land) &&
           Math.abs(x - river(z)) > 0.69 &&
           r() > 0.81 &&
+          !parts.some((p: Part) =>
+            [p.a, p.b].includes(Math.round(x) + "," + Math.round(z)),
+          ) &&
           Math.cos(x * 4) + Math.sin(z * 3) > -0.55
         )
           trees.push([u, v, s]);
@@ -76,27 +83,30 @@ export class CanvasBoard {
         c.strokeStyle = color;
         c.lineWidth = width * size;
         c.beginPath();
-        for (let z = -20; z < 20; z += 0.1) c.lineTo(...proj(river(z), z));
+        for (let z = -20; z < 20; z += 0.1)
+          c.lineTo(...proj(river(z) + 0.5, z));
         c.stroke();
       }
       c.lineWidth = 1;
       c.strokeStyle = "#fffff966";
-      for (let i = -1 - land; i <= 2 + land; i++) {
-        c.beginPath();
-        c.moveTo(...proj(i, -1.43 - land));
-        c.lineTo(...proj(i, 1.43 + land));
-        c.stroke();
-        for (let j = -1 - land; j <= 1 + land; j++) {
-          c.beginPath();
-          c.moveTo(...proj(-1.43 - land, j));
-          c.lineTo(...proj(2.43 + land, j));
-          c.stroke();
+      for (let i = -10; i <= 10; i++)
+        for (let j = -10; j <= 10; j++) {
+          if (!buildable(i, j, i, j, land)) continue;
+          for (const [a, b] of [
+            [i + 1, j],
+            [i, j + 1],
+          ])
+            if (buildable(i, j, a, b, land)) {
+              c.beginPath();
+              c.moveTo(...proj(i, j));
+              c.lineTo(...proj(a, b));
+              c.stroke();
+            }
           c.fillStyle = "#fffde5";
           c.beginPath();
           c.arc(...proj(i, j), 0.042 * size, 0, 7);
           c.fill();
         }
-      }
       trees
         .sort((a, b) => a[1] - b[1])
         .forEach(([u, v, s]) => {
@@ -160,6 +170,7 @@ export class CanvasBoard {
       ctx.fillStyle = c;
       ctx.fill();
     };
+    const pads = new Set<string>();
     for (let p of parts as Part[]) {
       let [x, y] = xy(p.a),
         [a, b] = xy(p.b),
@@ -190,11 +201,6 @@ export class CanvasBoard {
       } else {
         for (let x of [-0.5, 0.29]) rect(x, -0.024, 0.21, 0.048, "#bdc7ce");
       }
-      for (let t of [-0.5, 0.5]) {
-        circ(t, 0, 0.078, "#26384b");
-        circ(t, 0, 0.053, "#e59043");
-        circ(t, 0, 0.032, "#fff2bc");
-      }
       if (p.k === "wire" && d && mag(d.i) > 1e-8)
         for (let i = 0; i < 3; i++)
           circ(
@@ -204,6 +210,23 @@ export class CanvasBoard {
             "#fffad7",
           );
       ctx.restore();
+    }
+    for (let p of parts as Part[]) {
+      for (const node of [p.a, p.b]) {
+        if (pads.has(node)) continue;
+        pads.add(node);
+        ctx.save();
+        const [u, v] = xy(node);
+        ctx.translate(
+          icon ? (node === p.a ? 11 : 89) : u,
+          icon ? (node === p.a ? 48 : 68) : v,
+        );
+        ctx.scale(size, size);
+        circ(0, 0, 0.078, "#26384b");
+        circ(0, 0, 0.064, "#de8c3c");
+        circ(0, 0, 0.036, "#fff3be");
+        ctx.restore();
+      }
     }
     for (let p of parts as Part[]) {
       if (p.k === "wire") continue;
@@ -217,7 +240,23 @@ export class CanvasBoard {
       ctx.shadowOffsetY = 6;
       ctx.shadowOffsetX = size * 0.1;
       ctx.shadowBlur = 5;
-      if (["r", "l"].includes(p.k)) {
+      if (p.k === "c") {
+        ctx.rotate(icon ? 0.28 : Math.atan2(b - y, a - x));
+        const d = data[p.id],
+          f = d ? Math.min(1, mag(d.u) / (d.full || scale)) : 0;
+        for (const n of [-1, 1]) {
+          rect(n * 0.25 - 0.105, -0.035, 0.21, 0.07, "#bccad8");
+          rect(n * 0.13 - 0.061, -0.29, 0.122, 0.58, "#203952");
+          rect(n * 0.13 - 0.046, -0.26, 0.092, 0.52, "#dae1e2");
+          rect(
+            n * 0.13 - 0.046,
+            0.22 - 0.48 * f,
+            0.092,
+            0.04 + 0.48 * f,
+            n < 0 ? "#ffad47" : "#369bff",
+          );
+        }
+      } else if (["r", "l"].includes(p.k)) {
         ctx.rotate(icon ? 0.28 : Math.atan2(b - y, a - x));
         rect(-0.32, -0.17, 0.64, 0.32, "#bb8053", 0.09);
         ctx.shadowColor = "transparent";

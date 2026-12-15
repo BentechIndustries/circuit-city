@@ -1,3 +1,4 @@
+import { buildable, riverX } from "./terrain";
 import { CanvasBoard } from "./fallback";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -130,9 +131,10 @@ function part(p: Part) {
   const line = new T.MeshStandardMaterial({ color: gold, emissive: 0x281a0d });
   for (let s of [-1, 1]) {
     let x = 0.5 * s;
-    cyl(g, dark, x, 0.035, 0, 0.082, 0.06);
-    cyl(g, 0xd58940, x, 0.069, 0, 0.068, 0.024);
-    cyl(g, white, x, 0.083, 0, 0.037, 0.01);
+    const contact = s < 0 ? "leftPad" : "rightPad";
+    cyl(g, dark, x, 0.04, 0, 0.082, 0.075).name = contact;
+    cyl(g, 0xd58940, x, 0.085, 0, 0.069, 0.027).name = contact;
+    cyl(g, white, x, 0.101, 0, 0.038, 0.009).name = contact;
     const len = k === "wire" ? 0.5 : k === "r" ? 0.085 : 0.15,
       mid = x - (s * len) / 2;
     box(g, dark, mid, 0.039, 0, len, 0.069, 0.097, 0.012);
@@ -306,7 +308,35 @@ function part(p: Part) {
           ).rotation.y = z > 0 ? 0 : pi;
         }
       }
-    } else if (k === "c" || k === "piezo") {
+    } else if (k === "c") {
+      for (const side of [-1, 1]) {
+        const x = side * 0.14;
+        box(g, metal, side * 0.255, 0.225, 0, 0.235, 0.072, 0.077, 0.01);
+        box(g, dark, x, 0.42, 0, 0.103, 0.515, 0.49, 0.018);
+        box(g, metal, x, 0.444, 0, 0.106, 0.465, 0.45, 0.012);
+        box(
+          g,
+          side < 0 ? 0xffa640 : 0x4ca5ff,
+          x,
+          0.683,
+          0,
+          0.11,
+          0.025,
+          0.46,
+          0.009,
+        );
+        box(
+          g,
+          side < 0 ? 0xffad47 : 0x369bff,
+          x,
+          0.25,
+          0,
+          0.112,
+          0.04,
+          0.408,
+        ).name = "water";
+      }
+    } else if (k === "piezo") {
       cyl(g, dark, 0, 0.215, 0, 0.24, 0.07);
       cyl(g, metal, 0, 0.43, 0, 0.21, 0.39);
       cyl(g, 0x227bf1, 0, 0.25, 0, 0.215, 1).name = "water";
@@ -423,8 +453,7 @@ function landscape(scene: T.Scene, land: number) {
   );
   ground.rotation.x = -pi / 2;
   ground.castShadow = false;
-  const river = (z: number) =>
-    3.54 + land + 0.54 * Math.sin(z * 1.1 + 0.4) + 0.19 * Math.sin(z * 2.2);
+  const river = (z: number) => riverX(z, land);
   let banks = [-0.15, -0.08, 0, 0.07, 0.17, 0.85, 0.95, 1, 1.08, 1.15],
     ys = [0.001, 0.028, 0.033, 0.009, 0.009, 0.009, 0.009, 0.033, 0.028, 0.001];
   for (let i = 0; i < banks.length - 1; i++) {
@@ -537,46 +566,49 @@ function landscape(scene: T.Scene, land: number) {
     inst.castShadow = mat !== shadow;
     inst.receiveShadow = true;
     group.add(inst);
+    if (geo !== cube) inst.userData.locations = ms;
   }
-  const grid = new T.MeshBasicMaterial({
-    color: 0xf6ffdb,
-    transparent: true,
-    opacity: 0.48,
-  });
-  for (let i = -1 - land; i <= 2 + land; i++)
-    box(group, grid, i, 0.004, 0, 0.007, 0.002, 2.82 + 2 * land);
-  for (let i = -1 - land; i <= 1 + land; i++)
-    box(group, grid, 0.5, 0.004, i, 3.82 + 2 * land, 0.002, 0.007);
-  for (let i = -1 - land; i <= 2 + land; i++)
-    for (let j = -1 - land; j <= 1 + land; j++)
-      cyl(group, white, i, 0.006, j, 0.042, 0.012);
-  for (let [x, z, dx, dz] of [
-    [-1.44 - land, -1.44 - land, 3.88 + 2 * land, 0],
-    [-1.44 - land, 1.44 + land, 3.88 + 2 * land, 0],
-    [-1.44 - land, -1.44 - land, 0, 2.88 + 2 * land],
-    [2.44 + land, -1.44 - land, 0, 2.88 + 2 * land],
-  ]) {
-    let n = Math.round((dx + dz) * 7);
-    for (let i = 0; i < n; i++)
-      addDotted(x + (dx * i) / n, z + (dz * i) / n, dx, dz);
-  }
-  function addDotted(x: number, z: number, dx: number, dz: number) {
-    box(
-      group,
-      grid,
-      x,
-      0.008,
-      z,
-      dx ? 0.086 : 0.012,
-      0.002,
-      dz ? 0.086 : 0.012,
+  const lines: T.Vector3[] = [],
+    dots = new T.InstancedMesh(
+      new T.CylinderGeometry(0.042, 0.042, 0.012, 14),
+      new T.MeshStandardMaterial({ color: 0xfff4d8 }),
+      441,
     );
-  }
+  let count = 0;
+  for (let x = -10; x <= 10; x++)
+    for (let z = -10; z <= 10; z++) {
+      if (!buildable(x, z, x, z, land)) continue;
+      dots.setMatrixAt(count++, new T.Matrix4().makeTranslation(x, 0.006, z));
+      for (const [a, b] of [
+        [x + 1, z],
+        [x, z + 1],
+      ])
+        if (buildable(x, z, a, b, land))
+          lines.push(new V(x, 0.005, z), new V(a, 0.005, b));
+    }
+  dots.count = count;
+  group.add(
+    dots,
+    new T.LineSegments(
+      new T.BufferGeometry().setFromPoints(lines),
+      new T.LineBasicMaterial({
+        color: 0xf6ffdb,
+        transparent: true,
+        opacity: 0.4,
+      }),
+    ),
+  );
   return group;
 }
 export function createWorld(
   root: HTMLElement,
-  onPick: (node: string, id?: number, from?: string) => void,
+  onPick: (
+    node: string,
+    id?: number,
+    from?: string,
+    multi?: boolean,
+    wires?: number[],
+  ) => void,
 ) {
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-4, 4, 3, -3, 0.01, 90);
@@ -737,7 +769,6 @@ export function createWorld(
       x = (point(wire.a).x + point(wire.b).x) / 2;
       z = (point(wire.a).z + point(wire.b).z) / 2;
     }
-    if (Math.abs(x - 0.5) > 2 + land || Math.abs(z) > 1.5 + land) return null;
     const ix = Math.round(x),
       iz = Math.round(z),
       dx = Math.floor(x),
@@ -745,13 +776,7 @@ export function createWorld(
     let options = [
       [dx, iz, dx + 1, iz],
       [ix, dz, ix, dz + 1],
-    ].filter(
-      (q) =>
-        q[0] >= -1 - land &&
-        q[1] >= -1 - land &&
-        q[2] <= 2 + land &&
-        q[3] <= 1 + land,
-    );
+    ].filter((q) => buildable(q[0], q[1], q[2], q[3], land));
     const dist = (q: number[]) =>
       Math.hypot((q[0] + q[2]) / 2 - x, (q[1] + q[3]) / 2 - z);
     const best = options.sort((a, b) => dist(a) - dist(b))[0];
@@ -798,13 +823,57 @@ export function createWorld(
     control("zoom", Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)));
     showGap(pick(e as unknown as PointerEvent));
   };
+  const boxSelect = document.createElement("div");
+  boxSelect.className = "wireBox";
+  document.body.appendChild(boxSelect);
+  function dragWires(e: PointerEvent) {
+    const x = Math.min(down.x, e.clientX),
+      y = Math.min(down.y, e.clientY),
+      w = Math.abs(down.x - e.clientX),
+      h = Math.abs(down.y - e.clientY);
+    Object.assign(boxSelect.style, {
+      display: "block",
+      left: x + "px",
+      top: y + "px",
+      width: w + "px",
+      height: h + "px",
+    });
+    const selected: number[] = [];
+    boxSelect.replaceChildren();
+    for (const p of parts) {
+      if (p.k !== "wire") continue;
+      const v = point(p.a).lerp(point(p.b), 0.5);
+      v.y = 0.09;
+      v.project(cam);
+      const a = ((1 + v.x) * innerWidth) / 2,
+        b = ((1 - v.y) * innerHeight) / 2;
+      if (a < x - 5 || b < y - 5 || a > x + w + 5 || b > y + h + 5) continue;
+      selected.push(p.id);
+      const mark = document.createElement("i");
+      mark.style.left = a - x + "px";
+      mark.style.top = b - y + "px";
+      boxSelect.appendChild(mark);
+    }
+    boxSelect.dataset.count = selected.length + " wires";
+    return selected;
+  }
+  function cancel() {
+    down = null;
+    line.visible = false;
+    boxSelect.style.display = "none";
+  }
+  canvas.onpointercancel = cancel;
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape") cancel();
+  });
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     down = {
       ...pick(e),
       x: e.clientX,
       y: e.clientY,
-      rotate: e.button === 2 || e.shiftKey,
+      rotate: e.button === 2 || (e.shiftKey && !root.dataset.build),
+      erase: !!root.dataset.erase,
       build: !!root.dataset.build && e.button === 0,
     };
   };
@@ -829,6 +898,8 @@ export function createWorld(
       control("tilt", dy * 0.006);
       down.x = e.clientX;
       down.y = e.clientY;
+    } else if (down.erase) {
+      dragWires(e);
     } else if (!down.build) {
       target.add(down.v.clone().sub(hit.v));
       target.x = T.MathUtils.clamp(target.x, -9, 9);
@@ -851,22 +922,49 @@ export function createWorld(
   };
   canvas.onpointerup = (e) => {
     let d = down;
-    down = null;
-    line.visible = false;
+    if (d?.erase && d.drag && !d.rotate) {
+      const ids = dragWires(e);
+      cancel();
+      if (root.dataset.erase) onPick("", undefined, undefined, false, ids);
+      return;
+    }
+    cancel();
     if (!d || d.rotate) return;
     let h = pick(e);
     if (root.dataset.build && root.dataset.build !== "wire" && !d.drag) {
       const pair = gap(h);
-      if (pair) onPick(pair[1], h.id, pair[0]);
+      if (pair) onPick(pair[1], h.id, pair[0], e.shiftKey);
       return;
     }
-    if (!d.drag || d.build) onPick(h.node, h.id, d.drag ? d.node : undefined);
+    if (!d.drag || d.build)
+      onPick(h.node, h.id, d.drag ? d.node : undefined, e.shiftKey);
   };
   function rebuild(ps: Part[], l: number) {
     if (l !== land) {
       if (ground) scene.remove(ground);
       land = l;
       if (!(renderer instanceof CanvasBoard)) ground = landscape(scene, l);
+    }
+    if (
+      ground &&
+      ps.map((p) => p.a + ":" + p.b).join() !==
+        parts.map((p) => p.a + ":" + p.b).join()
+    ) {
+      const occupied = new Set(ps.flatMap((p) => [p.a, p.b]));
+      for (const inst of ground.children as any[]) {
+        if (!inst.userData.locations) continue;
+        inst.userData.locations.forEach((m: T.Matrix4, i: number) => {
+          const x = m.elements[12],
+            z = m.elements[14];
+          inst.setMatrixAt(
+            i,
+            occupied.has(Math.round(x) + "," + Math.round(z))
+              ? new T.Matrix4().makeScale(0, 0, 0)
+              : m,
+          );
+        });
+        inst.instanceMatrix.needsUpdate = true;
+      }
     }
     parts = ps;
     for (let [id, m] of models)
@@ -890,7 +988,7 @@ export function createWorld(
               g,
               new T.MeshBasicMaterial({ color: 0xfffed6 }),
               0,
-              0.118,
+              0.134,
               0,
               0.024,
             );
@@ -935,6 +1033,16 @@ export function createWorld(
         scene.add(g);
         models.set(p.id, g);
       }
+    const terminals = new Set<string>();
+    for (const p of parts) {
+      const group = models.get(p.id)!;
+      for (const obj of group.children) {
+        if (obj.name === "leftPad" || obj.name === "rightPad")
+          obj.visible = !terminals.has(obj.name === "leftPad" ? p.a : p.b);
+      }
+      terminals.add(p.a);
+      terminals.add(p.b);
+    }
     renderer.shadowMap.needsUpdate = true;
   }
   const blue = new T.Color(0x1987ff),
@@ -975,7 +1083,9 @@ export function createWorld(
         tip.textContent =
           Number(val(d.a).toPrecision(4)) +
           " V  •  " +
-          Number((Math.abs(val(d.i)) * 1000).toPrecision(4)) +
+          (Math.abs(val(d.i)) < 1e-6
+            ? "≈0"
+            : Number((Math.abs(val(d.i)) * 1000).toPrecision(4))) +
           " mA";
       }
       let i = d ? val(d.i) : 0;
@@ -1006,9 +1116,11 @@ export function createWorld(
             .multiplyScalar(0.19 + night * 0.55);
         }
         if (m.name === "water") {
-          m.scale.y =
-            0.01 + 0.39 * Math.min(1, Math.abs(d ? val(d.u) : 0) / scale);
-          m.position.y = 0.25 + m.scale.y / 2;
+          const height =
+            0.01 +
+            0.39 * Math.min(1, Math.abs(d ? val(d.u) : 0) / (d?.full || scale));
+          m.scale.y = height / (p.k === "c" ? 0.04 : 1);
+          m.position.y = 0.25 + height / 2;
         }
         if (p.k === "lamp") {
           const light = d ? Math.min(1, d.power / 0.019) : 0;
@@ -1059,6 +1171,23 @@ export function createWorld(
       el.style.left = ((q.x + 1) * innerWidth) / 2 + "px";
       el.style.top = ((1 - q.y) * innerHeight) / 2 + "px";
     }
+    const trace = document.querySelector<SVGPolylineElement>("[data-fault]");
+    if (trace)
+      trace.setAttribute(
+        "points",
+        trace.dataset
+          .fault!.split(" ")
+          .map((n) => {
+            const v = point(n);
+            v.y = 0.11;
+            v.project(cam);
+            return [
+              ((1 + v.x) * innerWidth) / 2,
+              ((1 - v.y) * innerHeight) / 2,
+            ].join(",");
+          })
+          .join(" "),
+      );
     renderer.render(scene, cam);
   }
   return { icons, control, rebuild, frame };

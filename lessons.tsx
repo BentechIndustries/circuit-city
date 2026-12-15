@@ -1,5 +1,5 @@
 import React from "react";
-import { labs, hit, primers } from "./labs";
+import { labs, hit, primers, questions } from "./labs";
 type Page = [string, string, string, string?, string?, string?];
 export const pages: Record<number, Page[]> = {
   0: [
@@ -11,7 +11,7 @@ export const pages: Record<number, Page[]> = {
     ],
     [
       "Earn stars and money",
-      "Stars are your score. Finish a research contract for one star. The first pays £200, plus bonuses for a simple, efficient build. Spend money on parts, land and research. After training, working lamps also pay every five seconds.",
+      "Stars are your score. Finish a research contract for one star. The first pays £200, plus bonuses for a simple, efficient build. Spend money on parts and research. Build anywhere on the dry grid. After training, working lamps also pay every five seconds.",
       "Meet your power source",
       "score",
     ],
@@ -171,7 +171,7 @@ export function Sketch({ kind }: { kind?: string }) {
                       : "12;178"
                   }
                   dur={alt ? "2s" : i ? "8s" : "2s"}
-                  begin={-j * (i ? 2 : 0.5) + "s"}
+                  begin={alt ? "0s" : -j * (i ? 2 : 0.5) + "s"}
                   repeatCount="indefinite"
                 />
               </circle>
@@ -212,6 +212,13 @@ export function Experiment({
 }) {
   const l = labs[id],
     [i, set] = React.useState(0);
+  const [answer, respond] = React.useState("");
+  const [q, right, b, c, why] = questions[id];
+  const [options] = React.useState(() => {
+    const choices = [b, c];
+    choices.splice(Math.floor(Math.random() * 3), 0, right);
+    return choices;
+  });
   const vals = l.values.map(l.read),
     lo = Math.min(0, ...vals),
     hi = Math.max(...vals),
@@ -220,7 +227,7 @@ export function Experiment({
   const fmt = (v: number) => Number(v.toPrecision(4));
   return (
     <>
-      <button onClick={back}>← Topic checklist</button>
+      <button onClick={back}>← All lessons</button>
       <h3>{l.title}</h3>
       {labs.findIndex((t) => t.level === l.level) === id ? (
         <p>{primers[l.level]}</p>
@@ -230,70 +237,89 @@ export function Experiment({
           <p>{primers[l.level]}</p>
         </details>
       )}
+      {l.level === 6 && <Sketch kind="ac" />}
       <p>{l.text}</p>
       <section>
         <b>{l.formula}</b>
       </section>
-      <p>
-        Adjust {l.control.toLowerCase()} to reach{" "}
-        <b>
-          {l.target} {l.out}
-        </b>
-        .
-      </p>
-      <div className="graph">
-        <div className="row">
-          Output ({l.out})
-          <b>
-            {fmt(vals[i])} {l.out}
-          </b>
-        </div>
-        <svg viewBox="0 0 280 116" aria-label="Output against slider value">
-          <path d="M12 10V96H268" fill="none" stroke="#89a7bf" />
-          <path
-            d={"M12 " + y(l.target) + "h256"}
-            stroke="#ffcf75"
-            strokeDasharray="5 4"
-          />
-          <polyline
-            fill="none"
-            stroke="#7ce6f0"
-            strokeWidth="2"
-            points={vals.map((v, j) => x(j) + "," + y(v)).join(" ")}
-          />
-          <circle cx={x(i)} cy={y(vals[i])} r="5" fill="white" />
-          <text x="12" y="111" fill="white" fontSize="11">
-            {l.values[0]}
-          </text>
-          <text x="268" y="111" textAnchor="end" fill="white" fontSize="11">
-            {fmt(l.values.at(-1)!)}
-          </text>
-        </svg>
-        <small>White dot = your reading · Gold line = target</small>
-      </div>
-      <label>
-        {l.control}
-        <b>
-          {fmt(l.values[i])} {l.unit}
-        </b>
-      </label>
-      <input
-        aria-label={l.control}
-        type="range"
-        min="0"
-        max={vals.length - 1}
-        value={i}
-        onChange={(e) => set(+e.target.value)}
-      />
-      {hit(l, l.values[i]) ? (
-        <button className="primary" onClick={finish}>
-          Target reached · Continue
-        </button>
+      <b>{q}</b>
+      {answer !== right ? (
+        <>
+          {options.map((x) => (
+            <button
+              key={x}
+              className="choice"
+              disabled={answer === x}
+              onClick={() => {
+                respond(x);
+                if (x === right) {
+                  set(l.values.findIndex((x) => hit(l, x)));
+                  window.dispatchEvent(new Event("lesson-correct"));
+                }
+              }}
+            >
+              {x}
+            </button>
+          ))}
+          {answer && <p role="status">Try again. {why}</p>}
+        </>
       ) : (
-        <p>
-          {vals[i] > l.target ? "Above" : "Below"} target. Follow the blue curve
-          to the gold line.
-        </p>
+        <>
+          <section role="status">
+            <b>Correct</b>
+            <p>{why}</p>
+          </section>
+          <p>
+            Explore the graph. The gold line marks {l.target} {l.out}.
+          </p>
+          <div className="graph">
+            <div className="row">
+              Output ({l.out})
+              <b>
+                {fmt(vals[i])} {l.out}
+              </b>
+            </div>
+            <svg viewBox="0 0 280 116" aria-label="Output against slider value">
+              <path d="M12 10V96H268" fill="none" stroke="#89a7bf" />
+              <path
+                d={"M12 " + y(l.target) + "h256"}
+                stroke="#ffcf75"
+                strokeDasharray="5 4"
+              />
+              <polyline
+                fill="none"
+                stroke="#7ce6f0"
+                strokeWidth="2"
+                points={vals.map((v, j) => x(j) + "," + y(v)).join(" ")}
+              />
+              <circle cx={x(i)} cy={y(vals[i])} r="5" fill="white" />
+              <text x="12" y="111" fill="white" fontSize="11">
+                {l.values[0]}
+              </text>
+              <text x="268" y="111" textAnchor="end" fill="white" fontSize="11">
+                {fmt(l.values.at(-1)!)}
+              </text>
+            </svg>
+            <small>White dot = your reading · Gold line = target</small>
+          </div>
+          <label>
+            {l.control}
+            <b>
+              {fmt(l.values[i])} {l.unit}
+            </b>
+          </label>
+          <input
+            aria-label={l.control}
+            type="range"
+            min="0"
+            max={vals.length - 1}
+            value={i}
+            onChange={(e) => set(+e.target.value)}
+          />
+          <button className="primary" onClick={finish}>
+            Complete lesson ✓
+          </button>
+        </>
       )}
       <a
         href={"https://www.allaboutcircuits.com/textbook/" + l.path}

@@ -33,12 +33,12 @@ export const jobs = [
   [
     "Slow glow",
     "Capacitors",
-    "Build a separate 10 ms timer on open land with a new battery, resistor and capacitor. Keep your lamps running.",
+    "Make the capacitor reach 63% of its final voltage in 10 ms. Connect a battery, resistance and capacitor in one loop.",
     "τ = R × C",
-    "Keep just one series loop. Watch the blue tank fill.",
-    "1,000 Ω × 10 microfarads = 10 milliseconds.",
-    "After one time constant the capacitor holds 63.2% of its final voltage. Current enters one plate and leaves the other.",
-    "direct-current/chpt-16/transient-response-capacitor-voltage/",
+    "A lamp counts as resistance too. Follow the wires from one battery terminal to the other through the capacitor.",
+    "10 µF needs 1,000 Ω total. With a 300 Ω lamp, use 700 Ω more. A 1,000 Ω lamp works on its own.",
+    "Charge gathers on opposite plates without crossing the gap. As the voltage rises, less push is left across the resistor, so the current falls. At one time constant the capacitor reaches 63.2%.",
+    "direct-current/chpt-16/capacitor-transient-response/",
   ],
   [
     "Spin up",
@@ -55,7 +55,7 @@ export const jobs = [
     "Alternating current",
     "Give a lamp 1 V root mean square at 1 kHz and 0° phase.",
     "V rms = V peak / √2",
-    "Replace the battery with a generator. Remove extra resistance.",
+    "Build a new loop with a generator and a lamp. Your other circuits can stay connected.",
     "Set 1.4142 V peak at 1,000 Hz. Inspect the lamp.",
     "Root mean square gives the steady voltage that would heat the same resistor equally. Phase shifts a wave in time.",
     "alternating-current/chpt-1/measurements-ac-magnitude/",
@@ -115,8 +115,8 @@ export const jobs = [
     "Operational amplifiers",
     "Turn a 1 mV peak input into a 10 mV peak lamp signal.",
     "Gain = V out / V in",
-    "Place a generator anywhere. The amplifier senses its terminals directly.",
-    "Set the first generator to 0.001 V. Make a separate amplifier and lamp loop with gain 10.",
+    "Place a new generator anywhere. Select it in the amplifier’s input menu.",
+    "Set the selected input generator to 0.001 V. Make a separate amplifier and lamp loop with gain 10.",
     "This ideal closed-loop model multiplies the input. Inverting reverses polarity. Output power comes from implicit supply rails.",
     "semiconductors/chpt-8/negative-feedback/",
   ],
@@ -125,7 +125,7 @@ export const jobs = [
     "Radio-frequency power",
     "Deliver 250 mW into a matched 50 Ω lamp at 1 MHz.",
     "P = V peak² / (2R)",
-    "Replace the amplifier with the 50 Ω power amplifier.",
+    "Build a new loop with the 50 Ω power amplifier and its own lamp.",
     "Use 1 V peak at 1,000,000 Hz and gain 10 into a 50 Ω lamp.",
     "The output model has 50 Ω internal resistance. A matched load receives half the open-circuit voltage.",
     "alternating-current/chpt-14/standing-waves-and-resonance/",
@@ -135,7 +135,7 @@ export const jobs = [
     "Piezoelectric matching",
     "Tune the motional branch and match the transducer to the 50 Ω power amplifier for 250 mW.",
     "Z in = n² Z load",
-    "Use the power stage from On the air. Cancel the static capacitance with a parallel coil on the amplifier side of the transformer.",
+    "Build another power stage like On the air. Cancel the static capacitance with a parallel coil on the amplifier side of the transformer.",
     "At 1 MHz set turns ratio 0.5 and shunt the primary with 0.00633257 millihenries. Use 1 V peak and gain 10.",
     "The Butterworth–Van Dyke model places 1 nanofarad across a series 200 Ω, 1 millihenry and 25.33 picofarad branch. At resonance this branch looks resistive. The transformer reflects 200 Ω as 50 Ω.",
     "alternating-current/chpt-6/simple-parallel-resonance/",
@@ -221,8 +221,9 @@ export function check(
       P = (p: Part) => data[p.id].power;
     if (
       !data[src.id] ||
-      (!I(src) && level !== 4) ||
-      group.some((p) => ["r", "lamp"].includes(p.k) && P(p) > 0.5)
+      (!I(src) && level !== 4 && level !== 5) ||
+      (level !== 4 &&
+        group.some((p) => ["r", "lamp"].includes(p.k) && P(p) > 0.5))
     )
       continue;
     let series = (...ps: Part[]) =>
@@ -269,13 +270,13 @@ export function check(
       }
       case 4:
       case 5: {
-        if (!r || !(level === 4 ? c : l) || group.length !== 3) break;
-        try {
-          let step = solve(island(all, src), 0, level === 4 ? 0.01 : 0.001);
-          pass =
-            near(mag(step[r.id].u), src.v / 2) &&
-            near(mag(step[(c || l).id].u), src.v / 2);
-        } catch {}
+        const target = level === 4 ? 0.01 : 0.001;
+        const branch = timerBranches(all, src).find(
+          (t) =>
+            t.device.k === (level === 4 ? "c" : "l") &&
+            Math.abs(t.seconds - target) <= target * 0.002,
+        );
+        if (branch) return [src, ...branch.path];
         break;
       }
       case 6:
@@ -283,7 +284,7 @@ export function check(
           m &&
           hz === 1000 &&
           near(U(m), Math.SQRT2) &&
-          Math.abs(arg(data[m.id].u)) % Math.PI < 0.001;
+          Math.abs(Math.sin(arg(data[m.id].u))) < 0.001;
         break;
       case 7:
         pass = l && hz === 1000 && I(l) > 0 && near(U(l) / I(l), 100);
@@ -329,4 +330,30 @@ export function check(
     }
     if (pass) return group;
   }
+}
+
+export function timerBranches(ps: Part[], src: Part) {
+  return paths(ps, src).flatMap((path) => {
+    const stored = path.filter((p) => p.k === "c" || p.k === "l");
+    const r = path
+      .filter((p) => p.k === "r" || p.k === "lamp")
+      .reduce((a, p) => a + p.v, 0);
+    if (
+      stored.length !== 1 ||
+      !r ||
+      path.some((p) => !["r", "lamp", "l", "c"].includes(p.k))
+    )
+      return [];
+    const device = stored[0];
+    return [
+      {
+        src,
+        device,
+        r,
+        path,
+        seconds:
+          device.k === "c" ? r * device.v * 1e-6 : (device.v * 0.001) / r,
+      },
+    ];
+  });
 }

@@ -104,7 +104,7 @@ export function updateAudio(
 
 const clips = new Map<string, AudioBuffer>();
 function preloadEdits() {
-  for (const key of ["build", "salvage"]) {
+  for (const key of ["build", "salvage", "charge", "discharge", "heat"]) {
     fetch("/" + key + ".wav")
       .then((r) => r.arrayBuffer())
       .then((bytes) => ctx.decodeAudioData(bytes))
@@ -112,7 +112,9 @@ function preloadEdits() {
       .catch(() => {});
   }
 }
-export function editSound(key: "build" | "salvage") {
+export function editSound(
+  key: "build" | "salvage" | "charge" | "discharge" | "heat",
+) {
   initialise();
   const buffer = clips.get(key);
   if (!buffer) {
