@@ -164,7 +164,11 @@ export class CanvasBoard {
       let [x, y] = xy(p.a),
         [a, b] = xy(p.b),
         d = data[p.id],
-        v = d ? d.a[0] * Math.cos(phase) - d.a[1] * Math.sin(phase) : 0;
+        v = d
+          ? scene.userData.ac?.includes(p)
+            ? d.a[0] * Math.cos(phase) - d.a[1] * Math.sin(phase)
+            : d.a[0]
+          : 0;
       ctx.save();
       ctx.translate(icon ? 50 : (x + a) / 2, icon ? 58 : (y + b) / 2);
       ctx.rotate(icon ? 0.26 : Math.atan2(b - y, a - x));

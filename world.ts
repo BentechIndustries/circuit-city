@@ -722,6 +722,68 @@ export function createWorld(
     if (hit) id = hit.object.parent?.userData.id;
     return { v, id, node: Math.round(v.x) + "," + Math.round(v.z) };
   }
+  const preview = document.createElement("div");
+  preview.className = "snap";
+  preview.innerHTML = "<span></span><img/><span></span>";
+  root.appendChild(preview);
+  let previewTool = "";
+  function gap(h: ReturnType<typeof pick>) {
+    const wire = parts.find((p) => p.id === h.id && p.k === "wire");
+    let x = h.v.x,
+      z = h.v.z;
+    if (wire) {
+      x = (point(wire.a).x + point(wire.b).x) / 2;
+      z = (point(wire.a).z + point(wire.b).z) / 2;
+    }
+    if (Math.abs(x - 0.5) > 2 + land || Math.abs(z) > 1.5 + land) return null;
+    const ix = Math.round(x),
+      iz = Math.round(z),
+      dx = Math.floor(x),
+      dz = Math.floor(z);
+    let options = [
+      [dx, iz, dx + 1, iz],
+      [ix, dz, ix, dz + 1],
+    ].filter(
+      (q) =>
+        q[0] >= -1 - land &&
+        q[1] >= -1 - land &&
+        q[2] <= 2 + land &&
+        q[3] <= 1 + land,
+    );
+    const dist = (q: number[]) =>
+      Math.hypot((q[0] + q[2]) / 2 - x, (q[1] + q[3]) / 2 - z);
+    const best = options.sort((a, b) => dist(a) - dist(b))[0];
+    if (!best) return null;
+    return [best[0] + "," + best[1], best[2] + "," + best[3]];
+  }
+  function showGap(h: ReturnType<typeof pick>) {
+    let k = root.dataset.build;
+    const pair = gap(h);
+    if (!pair || !k || k === "wire") {
+      preview.style.display = "none";
+      return;
+    }
+    let [a, b] = pair.map((n) => {
+      let v = point(n);
+      v.y = 0.09;
+      v.project(cam);
+      return [((v.x + 1) * innerWidth) / 2, ((1 - v.y) * innerHeight) / 2];
+    });
+    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    let img = preview.querySelector("img")!;
+    if (k !== previewTool) {
+      img.src = icons[k] || icons.meter;
+      previewTool = k;
+    }
+    Object.assign(preview.style, {
+      display: "flex",
+      left: a[0] + "px",
+      top: a[1] + "px",
+      width: Math.hypot(b[1] - a[1], b[0] - a[0]) + "px",
+      transform: "rotate(" + angle + "rad)",
+    });
+    img.style.transform = "translate(-50%,-50%) rotate(" + -angle + "rad)";
+  }
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onwheel = (e) => {
     e.preventDefault();
@@ -737,9 +799,16 @@ export function createWorld(
       build: !!root.dataset.build && e.button === 0,
     };
   };
+  let hover: number | undefined,
+    hx = 0,
+    hy = 0;
   canvas.onpointermove = (e) => {
     let hit = pick(e);
-    cursor.visible = !!root.dataset.build;
+    hover = hit.id;
+    hx = e.clientX;
+    hy = e.clientY;
+    showGap(hit);
+    cursor.visible = root.dataset.build === "wire";
     cursor.position.copy(point(hit.node));
     if (!down) return;
     let dx = e.clientX - down.x,
@@ -766,13 +835,22 @@ export function createWorld(
       line.visible = true;
     }
   };
-  canvas.onpointerleave = () => (cursor.visible = false);
+  canvas.onpointerleave = () => {
+    cursor.visible = false;
+    hover = undefined;
+    preview.style.display = "none";
+  };
   canvas.onpointerup = (e) => {
     let d = down;
     down = null;
     line.visible = false;
     if (!d || d.rotate) return;
     let h = pick(e);
+    if (root.dataset.build && root.dataset.build !== "wire" && !d.drag) {
+      const pair = gap(h);
+      if (pair) onPick(pair[1], h.id, pair[0]);
+      return;
+    }
     if (!d.drag || d.build) onPick(h.node, h.id, d.drag ? d.node : undefined);
   };
   function rebuild(ps: Part[], l: number) {
@@ -861,19 +939,36 @@ export function createWorld(
     selected: number,
     start: string,
     scale: number,
+    ac: Part[],
   ) {
     sky.intensity = 1.68 - night * 1.31;
     sun.intensity = 2.15 - night * 1.93;
     sky.color.setRGB(1 - night * 0.68, 1 - night * 0.49, 1);
+    if (previewTool !== root.dataset.build) preview.style.display = "none";
     if (!root.dataset.build) cursor.visible = false;
     if (start && !down) {
       cursor.visible = true;
       cursor.position.copy(point(start));
     }
+    const tip = document.getElementById("wireRead");
+    if (tip) tip.style.display = "none";
     for (let p of parts) {
       const g = models.get(p.id)!,
         d = data[p.id],
-        val = (z: number[]) => z[0] * Math.cos(phase) - z[1] * Math.sin(phase);
+        val = (z: number[]) =>
+          ac.includes(p)
+            ? z[0] * Math.cos(phase) - z[1] * Math.sin(phase)
+            : z[0];
+      if (tip && p.k === "wire" && p.id === hover && d && !down) {
+        tip.style.display = "block";
+        tip.style.left = Math.min(innerWidth - 210, hx + 14) + "px";
+        tip.style.top = Math.max(10, hy - 56) + "px";
+        tip.textContent =
+          Number(val(d.a).toPrecision(4)) +
+          " V  •  " +
+          Number((Math.abs(val(d.i)) * 1000).toPrecision(4)) +
+          " mA";
+      }
       let i = d ? val(d.i) : 0;
       g.userData.t += dt * Math.sign(i) * Math.min(4, Math.abs(i) * 105);
       let count = 0;
@@ -927,7 +1022,17 @@ export function createWorld(
         label.style.display = zoom < 0.54 && selected !== p.id ? "none" : "";
       }
     }
-    scene.userData = { parts, data, land, night, phase, scale, start, models };
+    scene.userData = {
+      parts,
+      data,
+      land,
+      night,
+      phase,
+      scale,
+      start,
+      models,
+      ac,
+    };
     for (const el of document.querySelectorAll<HTMLElement>("[data-target]")) {
       const q = point(el.dataset.target!);
       q.y = Number(el.dataset.height || 0.09);

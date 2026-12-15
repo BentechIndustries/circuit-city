@@ -950,3 +950,125 @@ a {
 .side .list span:last-child {
   white-space: nowrap;
 }
+.menu {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse, #10223a15, #10223a70);
+  display: grid;
+  place-items: center;
+}
+.welcome {
+  width: min(394px, 92vw);
+  padding: 32px 30px;
+  color: #fff;
+  text-align: center;
+  background: linear-gradient(155deg, #24364cf7, #121e2ef7);
+  box-shadow:
+    0 22px 60px #09192b69,
+    inset 0 1px #ffffff38;
+  border: 1px solid #89a5be7a;
+  border-radius: 20px;
+  max-height: 92dvh;
+  overflow: auto;
+}
+.crest {
+  margin: auto;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(#3da7e9, #1262a4);
+  color: #ffda63;
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  box-shadow: 0 4px 10px #06183280;
+}
+.welcome h1 {
+  font-size: 42px;
+  letter-spacing: -1.8px;
+  line-height: 1.2;
+  font-weight: 950;
+  margin: 14px 0 26px;
+}
+.welcome button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 15px;
+  background: #34465b;
+  border: 1px solid #ffffff29;
+  border-radius: 10px;
+  margin-top: 11px;
+  font-size: 17px;
+}
+.welcome small {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.welcome .play {
+  background: linear-gradient(#2496df, #1269b4);
+}
+.welcome .resume {
+  background: #207965;
+}
+.welcome .old {
+  justify-content: center;
+  background: none;
+  font-size: 14px;
+}
+.voltage {
+  width: 173px;
+}
+.voltage small {
+  font-size: 11px;
+  color: #d1e4fa;
+}
+.voltage .wireRead {
+  position: fixed;
+  background: #142334;
+  color: white;
+  width: auto;
+  padding: 9px 13px;
+  box-shadow: 0 2px 8px #0003;
+  border-radius: 8px;
+  pointer-events: none;
+  font-size: 14px;
+}
+.voltage {
+  backdrop-filter: none;
+}
+.snap {
+  display: none;
+  z-index: 1;
+  align-items: center;
+  justify-content: space-between;
+  position: fixed;
+  height: 6px;
+  transform-origin: left center;
+  pointer-events: none;
+  border-radius: 10px;
+  background: #fff5ae;
+  box-shadow: 0 0 9px #ffde67;
+}
+.snap span {
+  width: 16px;
+  height: 16px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #3477ad;
+  margin: 0 -8px;
+}
+.snap img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 68%;
+  max-width: 110px;
+  opacity: 0.82;
+  filter: drop-shadow(0 3px 4px #112a47aa);
+}
+.target {
+  z-index: 1;
+}

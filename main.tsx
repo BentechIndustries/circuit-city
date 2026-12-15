@@ -75,56 +75,172 @@ const fresh = () => ({
 });
 let s: ReturnType<typeof fresh> =
   JSON.parse(localStorage.getItem("ccity4") || "null") || fresh();
-let backup: typeof s | undefined;
+let menu = true,
+  finishedGuide = false,
+  archives = false;
+function launch(kind: string) {
+  const existing = localStorage.getItem("ccity4");
+  if (kind !== "resume" && existing) {
+    const old = JSON.parse(existing);
+    if (old.parts.length || old.done.length || old.land)
+      localStorage.setItem("city-" + Date.now(), existing);
+  }
+  if (kind.startsWith("city-")) {
+    s = JSON.parse(localStorage.getItem(kind)!);
+    localStorage.removeItem(kind);
+  } else if (kind !== "resume")
+    s = {
+      ...fresh(),
+      tutorial: kind === "tutorial" ? 0 : -1,
+      sound: s.sound,
+      brightness: s.brightness,
+      cycle: s.cycle,
+    };
+  menu = false;
+  finishedGuide = false;
+  archives = false;
+  job = s.level;
+  history = [];
+  future = [];
+  solution = undefined;
+  pred = undefined;
+  event = "";
+  end = false;
+  time = lastPay = lastSave = 0;
+  nextEvent = 160;
+  speed = 1;
+  msgTime = 0;
+  world.control("home");
+  run(true);
+  choose("");
+  save();
+}
+function home() {
+  save();
+  menu = true;
+  archives = false;
+  panel = tool = start = "";
+  world.control("home");
+  world.rebuild([], 0);
+  draw();
+}
+function Menu() {
+  const has = !!localStorage.getItem("ccity4");
+  const old = Object.keys(localStorage)
+    .filter((x) => /^city-\d+$/.test(x))
+    .sort()
+    .reverse();
+  return (
+    <main className="menu">
+      <div className="welcome">
+        <div className="crest">
+          <Zap fill="#ffda63" size={38} />
+        </div>
+        <h1>Circuit City</h1>
+        {archives ? (
+          <>
+            <h3>Saved cities</h3>
+            {old.map((key) => {
+              const city = JSON.parse(localStorage.getItem(key)!);
+              return (
+                <button key={key} onClick={() => launch(key)}>
+                  Day {1 + Math.floor(city.day / 360)} ·{" "}
+                  {jobs[city.level - 1][0]} · {money(city.money)}
+                </button>
+              );
+            })}
+            <button
+              onClick={() => {
+                archives = false;
+                draw();
+              }}
+            >
+              Back
+            </button>
+          </>
+        ) : (
+          <>
+            {has && (
+              <button className="resume" onClick={() => launch("resume")}>
+                <ArrowRight />
+                Continue{" "}
+                <small>{guided() ? "Tutorial" : jobs[s.level - 1][0]}</small>
+              </button>
+            )}
+            <button className="play" onClick={() => launch("play")}>
+              <Play fill="currentColor" />
+              Play <small>Empty plot</small>
+            </button>
+            <button onClick={() => launch("tutorial")}>
+              <BookOpen />
+              Tutorial <small>Build your first loop</small>
+            </button>
+            {old.length > 0 && (
+              <button
+                className="old"
+                onClick={() => {
+                  archives = true;
+                  draw();
+                }}
+              >
+                Saved cities
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
 const lessons = [
   [
     "battery",
     "-1,-1",
     "-1,0",
     "Place a battery",
-    "A battery creates a voltage difference. This one provides 9 volts.",
+    "Build in the gaps between dots. Use Select to pan, scroll to zoom and Shift-drag to rotate.",
   ],
   [
     "lamp",
     "2,0",
     "2,1",
     "Add a lamp",
-    "The lamp turns electrical energy into light. It stays dark until current can flow.",
+    "Place the lamp between the next two dots. Each part costs money from your budget.",
   ],
   [
     "wire",
     "-1,-1",
     "2,-1",
     "Run a wire",
-    "Connect the positive terminal across the top. Orange shows the higher voltage.",
+    "Connect the top row. Orange marks 9 volts here. Blue marks zero.",
   ],
   [
     "wire",
     "2,-1",
     "2,0",
     "Reach the lamp",
-    "Join the wire to the lamp. The return path is still open, so current is zero.",
+    "Wire continues from your last dot. Click the next marker to turn the corner.",
   ],
   [
     "wire",
     "2,1",
     "-1,1",
     "Build the return",
-    "Run a wire from the other side of the lamp back across the plot.",
+    "Start again below the lamp. Press Escape to end a wire run at any time.",
   ],
   [
     "wire",
     "-1,1",
     "-1,0",
     "Close the loop",
-    "Connect the final gap. Watch the moving lights and the current reading above the lamp.",
+    "Join the last gap. Moving dots show current. Watch the lamp light up.",
   ],
   [
     "r",
     "0,-1",
     "1,-1",
     "Limit the current",
-    "30 milliamps flow through the lamp. Add resistance to bring that down. The resistor replaces a wire segment so all the current passes through it.",
+    "Click the highlighted wire to insert a resistor.",
   ],
   [
     "",
@@ -136,28 +252,11 @@ const lessons = [
 ];
 const guided = () => Number.isInteger(s.tutorial) && s.tutorial >= 0;
 function practice() {
-  if (backup || guided()) return;
   save();
-  backup = s;
-  s = { ...fresh(), sound: s.sound };
-  job = 1;
-  event = "";
-  history = [];
-  future = [];
-  solution = undefined;
-  world.control("home");
-  choose("");
-  run(true);
+  launch("tutorial");
 }
 function leaveGuide() {
-  if (backup) {
-    s = backup;
-    backup = undefined;
-    history = [];
-    future = [];
-    job = s.level;
-    run(true);
-  } else s.tutorial = -1;
+  s.tutorial = -1;
   solution = undefined;
   choose("");
   save();
@@ -217,7 +316,7 @@ function notify(t: string) {
 }
 function save() {
   try {
-    if (backup) return;
+    if (menu) return;
     localStorage.setItem("ccity4", JSON.stringify(s));
   } catch {
     notify("Storage full. Save unavailable.");
@@ -346,7 +445,7 @@ function run(reset = false) {
       ...s.parts
         .filter((p) => ["gen", "battery"].includes(p.k))
         .map((p) => p.v),
-      ...(!s.parts.length ? [9] : []),
+      ...(!s.parts.some((p) => ["gen", "battery"].includes(p.k)) ? [9] : []),
     );
     world.rebuild(s.parts, s.land);
     graph();
@@ -401,13 +500,14 @@ function undo(redo = false) {
   }
 }
 function pick(node: string, id?: number, from?: string) {
+  if (menu) return;
   if (guided() && s.tutorial < 7) {
     const [k, a, b] = lessons[s.tutorial];
     if (tool !== k) {
       notify("Choose " + names[k] + " below.");
       return;
     }
-    if (!from && !start && node === a) {
+    if (!from && node === a) {
       start = a;
       tone();
       draw();
@@ -452,7 +552,7 @@ function pick(node: string, id?: number, from?: string) {
   let a = from || start;
   if (!a) {
     start = node;
-    notify("Select an adjacent dot to place " + names[tool].toLowerCase());
+    notify("Click the next dot to draw a wire.");
     tone();
     return;
   }
@@ -504,20 +604,22 @@ function pick(node: string, id?: number, from?: string) {
       s.tutorial++;
       msgTime = 0;
       choose(lessons[s.tutorial][0] === tool ? tool : "");
+      if (tool === "wire" && lessons[s.tutorial][1] === node) start = node;
       save();
     } else if (tool !== "wire") choose("");
+    else {
+      start = node;
+      msgTime = 0;
+      draw();
+    }
   }
 }
 const world = createWorld(map, pick);
-run(true);
+world.rebuild([], 0);
 const reward = (j: number) => 150 + j * 50;
 function claim() {
   if (!solution || s.done.includes(job)) return;
-  if (backup) {
-    leaveGuide();
-    notify("Tutorial complete • Your city is restored");
-    return;
-  }
+  finishedGuide = guided();
   s.tutorial = -1;
   let bonus =
     (solution.length <= 3 ? 25 : 0) +
@@ -739,7 +841,13 @@ function Inspector({ p }: { p: Part }) {
         <>
           <div className="readings">
             <div>
-              Voltage<b>{fmt(mag(d.u), "V")}</b>
+              {p.k === "wire" ? "Wire voltage" : "Voltage"}
+              <b>
+                {fmt(
+                  p.k === "wire" ? (signal ? mag(d.a) : d.a[0]) : mag(d.u),
+                  "V",
+                )}
+              </b>
             </div>
             <div>
               Current<b>{fmt(mag(d.i), "A")}</b>
@@ -751,8 +859,9 @@ function Inspector({ p }: { p: Part }) {
           {signal && (
             <small>
               Peak values • {fmt(s.hz, "Hz")} •{" "}
-              {num((arg(d.u) * 180) / Math.PI)}°<br />
-              Root mean square {fmt(mag(d.u) / Math.SQRT2, "V")}{" "}
+              {num((arg(p.k === "wire" ? d.a : d.u) * 180) / Math.PI)}°<br />
+              Root mean square{" "}
+              {fmt(mag(p.k === "wire" ? d.a : d.u) / Math.SQRT2, "V")}{" "}
               {gen && mag(d.u) > 0
                 ? " • " + num(20 * Math.log10(mag(d.u) / gen.v)) + " dB"
                 : ""}
@@ -760,8 +869,15 @@ function Inspector({ p }: { p: Part }) {
           )}
           {p.k === "wire" && (
             <p>
-              Node potential {fmt(d.a[0], "V")} relative to source return. Ideal
-              wire drop is zero.
+              Wire colour shows{" "}
+              {fmt(
+                signal
+                  ? d.a[0] * Math.cos(phase) - d.a[1] * Math.sin(phase)
+                  : d.a[0],
+                "V",
+              )}{" "}
+              relative to the source return. Both ends have the same voltage, so
+              the drop along the wire is zero.
             </p>
           )}
         </>
@@ -952,7 +1068,18 @@ function Sidebar() {
           <p>
             Contract {money(reward(job))} • Bonus {money(s.bonus)}
           </p>
-          {end ? (
+          {finishedGuide ? (
+            <>
+              <p>
+                Your plot is yours to keep. Use Research at the bottom left to
+                unlock contracts. Erase refunds parts, and Undo reverses a
+                build.
+              </p>
+              <button className="primary" onClick={() => open()}>
+                Continue playing <Play />
+              </button>
+            </>
+          ) : end ? (
             <>
               <div className="beam">
                 <i />
@@ -1166,9 +1293,14 @@ function Sidebar() {
           </p>
         </>
       )}
+      {panel === "settings" && (
+        <button className="list" onClick={home}>
+          Save and return to main menu <ArrowRight />
+        </button>
+      )}
       {["settings", "help"].includes(panel) && !guided() && (
         <button className="primary" onClick={practice}>
-          Play tutorial on a practice plot
+          Start a new tutorial
         </button>
       )}
       {panel === "settings" && (
@@ -1245,7 +1377,8 @@ function Sidebar() {
           <h3>Make a loop</h3>
           <p>
             Click a component or its tag to inspect and tune it. Choose Wire and
-            drag between dots. Click an existing wire with a part selected to
+            click dots in sequence. Escape ends a run. Place parts with one
+            click between dots. Click an existing wire with a part selected to
             insert it. The first terminal is positive on a source.
           </p>
           <p>
@@ -1283,20 +1416,22 @@ function Guide({ reading }: { reading: number }) {
         <h2>{correct ? "First light!" : title}</h2>
         <p>
           {correct
-            ? "9 volts divided by 900 ohms gives 10 milliamps. Your lamp and resistor share the same current."
+            ? "You reached the target. Claim the payout to unlock Research and keep building."
             : description}
         </p>
         {correct ? (
           <button className="primary" onClick={claim}>
-            {backup ? "Finish practice" : "Collect £200"}
+            Collect £200
           </button>
         ) : k ? (
           <strong>
             {tool !== k
               ? "Choose " + names[k] + " below."
-              : start
-                ? "Click marker 2."
-                : "Drag 1 to 2 or click both in order."}
+              : k !== "wire"
+                ? "Click the highlighted gap once."
+                : start
+                  ? "Click marker 2."
+                  : "Drag 1 to 2 or click both in order."}
           </strong>
         ) : (
           <strong>{num(reading)} mA / 10 mA</strong>
@@ -1304,30 +1439,41 @@ function Guide({ reading }: { reading: number }) {
         <div className="bar">
           <div style={{ width: (s.tutorial + 1) * 12.5 + "%" }} />
         </div>
-        <button onClick={leaveGuide}>
-          {backup ? "Return to my city" : "Skip tutorial"}
-        </button>
+        <button onClick={leaveGuide}>Skip tutorial</button>
       </div>
-      {k
-        ? [a, b].map((n, i) => (
-            <div
-              className={"target " + (start === n ? "reached" : "")}
-              data-target={n}
-              key={n}
-            >
-              {i + 1}
-            </div>
-          ))
-        : !correct &&
-          !panel && (
-            <div className="target" data-target="0.5,-1" data-height=".17">
-              ↓
-            </div>
-          )}
+      {k && k !== "wire" ? (
+        <div
+          className="target"
+          data-target={[
+            (point(a).x + point(b).x) / 2,
+            (point(a).z + point(b).z) / 2,
+          ].join(",")}
+        >
+          +
+        </div>
+      ) : k ? (
+        [a, b].map((n, i) => (
+          <div
+            className={"target " + (start === n ? "reached" : "")}
+            data-target={n}
+            key={n}
+          >
+            {i + 1}
+          </div>
+        ))
+      ) : (
+        !correct &&
+        !panel && (
+          <div className="target" data-target="0.5,-1" data-height=".17">
+            ↓
+          </div>
+        )
+      )}
     </>
   );
 }
 function App() {
+  if (menu) return <Menu />;
   const intro = guided();
   const dock = intro
     ? [
@@ -1474,11 +1620,6 @@ function App() {
         <Guide reading={reading} />
       ) : (
         <div className="paper contract">
-          {s.tutorial === undefined && (
-            <button className="practice" onClick={practice}>
-              Play tutorial <ChevronRight size={16} />
-            </button>
-          )}
           <button className="heading" onClick={() => open("jobs")}>
             <ClipboardList size={19} />
             Active contract
@@ -1538,8 +1679,16 @@ function App() {
         </div>
         <i />
         <div>
-          0 V<span>{fmt(scale, "V")}</span>
+          0 V<span>{fmt(scale / 2, "V")}</span>
+          <span>{fmt(scale, "V")}</span>
         </div>
+        <small>Moving dots = current</small>
+        {ac.length > 0 && <small>Purple = negative</small>}
+        <div
+          className="wireRead"
+          id="wireRead"
+          style={{ display: "none" }}
+        ></div>
       </div>
       <footer>
         {!intro && s.done.length > 0 && (
@@ -1593,10 +1742,14 @@ function App() {
               : tool
                 ? tool === "erase"
                   ? "Click to salvage • Esc to exit"
-                  : names[tool] +
-                    " " +
-                    money(cost[tool]) +
-                    " • Drag between dots • Esc to exit"
+                  : tool === "wire" && start
+                    ? "Click the next dot • Esc ends this run"
+                    : names[tool] +
+                      " " +
+                      money(cost[tool]) +
+                      (tool === "wire"
+                        ? " • Click dots to route • Esc to exit"
+                        : " • Click between dots • Esc to exit")
                 : event || "Paused")}
         </div>
       )}
@@ -1609,7 +1762,14 @@ function draw() {
 }
 addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).tagName === "INPUT") return;
-  if (e.key === "Escape") choose("");
+  if (menu) return;
+  if (e.key === "Escape") {
+    if (start) {
+      start = "";
+      notify("Wire run ended");
+      draw();
+    } else choose("");
+  }
   if (e.code === "Space") {
     e.preventDefault();
     speed = speed ? 0 : 1;
@@ -1625,6 +1785,13 @@ let last = performance.now(),
   note = 0;
 let transientAccumulator = 0;
 function loop(t: number) {
+  if (menu) {
+    last = t;
+    updateAudio(false, false, 0, 0);
+    world.frame({}, 0, 0, 0, -1, "", 9, []);
+    requestAnimationFrame(loop);
+    return;
+  }
   now = t;
   let dt = Math.min(0.08, (t - last) / 1000) * speed;
   last = t;
@@ -1693,6 +1860,7 @@ function loop(t: number) {
     sel,
     start,
     scale,
+    ac,
   );
   requestAnimationFrame(loop);
 }
