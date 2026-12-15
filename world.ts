@@ -1,4 +1,4 @@
-import { buildable, riverX } from "./terrain";
+import { buildable, riverX, scenery } from "./terrain";
 import { CanvasBoard } from "./fallback";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -505,9 +505,8 @@ function landscape(scene: T.Scene, land: number) {
       s = 0.12 + rand() ** 2 * 0.52,
       b = x - river(z);
     if (b > 0 && b < 1) continue;
-    let inside = Math.abs(x - 0.5) < 1.93 + land && Math.abs(z) < 1.58 + land;
+    if (!scenery(x, z)) continue;
     if (
-      !inside &&
       i < 1700 &&
       Math.sin(x * 4 + z) + Math.cos(z * 4 - x) > -0.6 &&
       Math.abs(b - 0.5) > 0.63
@@ -527,7 +526,7 @@ function landscape(scene: T.Scene, land: number) {
           (0.36 - j * 0.057) * s,
           rand() * 4,
         );
-    } else if (!inside && i % 4 === 0) {
+    } else if (i % 4 === 0) {
       add(
         stone,
         i % 3 ? 0xaeb4a2 : 0x838e86,
@@ -566,7 +565,6 @@ function landscape(scene: T.Scene, land: number) {
     inst.castShadow = mat !== shadow;
     inst.receiveShadow = true;
     group.add(inst);
-    if (geo !== cube) inst.userData.locations = ms;
   }
   const lines: T.Vector3[] = [],
     dots = new T.InstancedMesh(
@@ -945,27 +943,6 @@ export function createWorld(
       land = l;
       if (!(renderer instanceof CanvasBoard)) ground = landscape(scene, l);
     }
-    if (
-      ground &&
-      ps.map((p) => p.a + ":" + p.b).join() !==
-        parts.map((p) => p.a + ":" + p.b).join()
-    ) {
-      const occupied = new Set(ps.flatMap((p) => [p.a, p.b]));
-      for (const inst of ground.children as any[]) {
-        if (!inst.userData.locations) continue;
-        inst.userData.locations.forEach((m: T.Matrix4, i: number) => {
-          const x = m.elements[12],
-            z = m.elements[14];
-          inst.setMatrixAt(
-            i,
-            occupied.has(Math.round(x) + "," + Math.round(z))
-              ? new T.Matrix4().makeScale(0, 0, 0)
-              : m,
-          );
-        });
-        inst.instanceMatrix.needsUpdate = true;
-      }
-    }
     parts = ps;
     for (let [id, m] of models)
       if (
@@ -1123,7 +1100,9 @@ export function createWorld(
           m.position.y = 0.25 + height / 2;
         }
         if (p.k === "lamp") {
-          const light = d ? Math.min(1, d.power / 0.019) : 0;
+          const light = d
+            ? Math.sqrt(Math.min(1, Math.max(0, d.power) / 0.019))
+            : 0;
           if (m.name === "shadow") continue;
           if (m.name === "spill") {
             m.material.opacity = light * (0.21 + night * 0.39);

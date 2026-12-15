@@ -72,11 +72,11 @@ assert(
 console.log("✓ Short protection, isolated loops, complex cutoff and sweep");
 
 import { labs, hit } from "./labs";
-assert.equal(labs.length, 34);
-assert.equal(new Set(labs.map((l) => l.path)).size, 34);
+assert.equal(labs.length, 35);
+assert.equal(new Set(labs.map((l) => l.path)).size, 35);
 const answers = [
   900, 600, 4, 6, 6, 3, 3, 1, 2, 3, -400, 3, 2, 500, 6, 0.25, 4, 1000, 1000, 2,
-  1000, 1000, 2, 0.25, 1000, 1000, 5, 50, 3, 6, 9, 9, 0.5, 10,
+  1000, 1000, 2, 0.25, 1000, 1000, 5, 50, 3, 6, 9, 9, 0.5, 10, 50,
 ];
 labs.forEach((l, i) => {
   assert(l.values.includes(answers[i]), l.title);
@@ -87,7 +87,7 @@ labs.forEach((l, i) => {
     l.title,
   );
 });
-console.log("✓ 34 linked exercises and their calculated targets");
+console.log("✓ 35 linked exercises and their calculated targets");
 
 // Play through the starter plot without removing the battery, lamp or existing resistor.
 const originalLamp = s.find((p) => p.k === "lamp")!;
@@ -144,12 +144,21 @@ console.log(
 );
 import { circuits, advance, match } from "./circuits";
 import { buildable, riverX } from "./terrain";
-import { questions } from "./labs";
-assert.equal(questions.length, labs.length);
-questions.forEach((q) => {
-  assert.equal(q.length, 5);
-  assert.equal(new Set(q.slice(1, 4)).size, 3);
+import { builds as experiments, measure } from "./builds";
+assert.equal(experiments.length, labs.length);
+experiments.forEach((b, id) => {
+  assert.equal(b.explain.length, 3);
+  assert.equal(b.kit.length, 3);
+  assert.equal(b.variants.length, 3);
+  const readings = b.variants.map((_, i) => measure(id, i));
+  assert(
+    readings.every((r) => [r.value, ...r.a, ...r.b].every(Number.isFinite)),
+  );
+  assert(new Set(readings.map((r) => r.value)).size >= 2, b.goal);
 });
+assert.equal(measure(27, 1).value, 20);
+assert(measure(27, 0).heat > measure(27, 1).heat);
+console.log("✓ 35 construction labs and 105 trials");
 for (let z = -10; z <= 10; z++) {
   const x = Math.floor(riverX(z, 0));
   assert(!buildable(x, z, x + 1, z, 0));
@@ -254,4 +263,172 @@ builds.forEach((parts, i) => {
 });
 console.log(
   "✓ All 14 builds funded without bonuses, salvage or recurring income",
+);
+import { scenery } from "./terrain";
+for (let x = -10; x <= 10; x++)
+  for (let z = -10; z <= 10; z++) assert(!scenery(x, z));
+assert(scenery(-11, 4));
+type Spec = [string, number, string, string];
+function trial(level: number, frequency: number, edges: Spec[], pass = true) {
+  const parts = edges.map(([k, v, a, b], id) => ({
+    id,
+    k,
+    v,
+    a,
+    b,
+    hz: frequency,
+  }));
+  for (const list of [
+    parts,
+    parts
+      .map((p) =>
+        ["battery", "gen", "rf", "amp"].includes(p.k)
+          ? p
+          : { ...p, a: p.b, b: p.a },
+      )
+      .reverse(),
+  ]) {
+    const nets = circuits(list, frequency);
+    nets.forEach((n) => advance(n, "", true));
+    assert.equal(
+      !!match(nets, level),
+      pass,
+      jobs[level - 1][0] + " " + JSON.stringify(edges),
+    );
+  }
+}
+const bat: Spec = ["battery", 9, "p", "g"],
+  gen: Spec = ["gen", 1, "p", "g"],
+  probe: Spec = ["meter", 0, "x", "g"];
+trial(1, 0, [bat, ["lamp", 900, "g", "p"]]);
+trial(2, 0, [
+  bat,
+  ["r", 600, "p", "x"],
+  ["lamp", 600, "x", "y"],
+  ["r", 600, "y", "g"],
+  probe,
+]);
+const shared: Spec[] = [
+  bat,
+  ["r", 425, "p", "x"],
+  ["lamp", 50, "x", "g"],
+  ["wire", 0, "x", "a"],
+  ["lamp", 50, "a", "b"],
+  ["wire", 0, "b", "g"],
+];
+trial(3, 0, shared);
+trial(3, 0, [...shared, probe, ["r", 2000, "p", "g"]]);
+trial(3, 0, [bat, ["lamp", 450, "p", "x"], ["lamp", 450, "x", "g"]], false);
+trial(
+  3,
+  0,
+  [bat, ["lamp", 450, "p", "x"], ["lamp", 450, "x", "g"], ["r", 900, "p", "g"]],
+  false,
+);
+trial(3, 0, [...shared.slice(0, 4), ["lamp", 51, "a", "b"], shared[5]], false);
+trial(3, 0, [
+  bat,
+  ["lamp", 300, "x", "y"],
+  ["lamp", 300, "x", "y"],
+  ["r", 100, "p", "x"],
+  ["r", 200, "y", "g"],
+]);
+trial(4, 0, [
+  bat,
+  ["r", 2000, "p", "x"],
+  ["r", 2000, "p", "x"],
+  ["c", 5, "x", "g"],
+  ["c", 5, "x", "g"],
+]);
+trial(4, 0, [
+  bat,
+  ["r", 1000, "p", "x"],
+  ["c", 20, "x", "y"],
+  ["c", 20, "y", "g"],
+]);
+trial(5, 0, [
+  bat,
+  ["r", 500, "p", "x"],
+  ["l", 200, "x", "y"],
+  ["l", 300, "y", "g"],
+]);
+trial(6, 1000, [
+  ["gen", Math.SQRT2, "p", "g"],
+  ["lamp", 300, "x", "g"],
+  ["r", 300, "p", "x"],
+  ["lamp", 300, "p", "g"],
+]);
+trial(7, 1000, [gen, ["l", 12, "p", "g"], ["l", 50 / Math.PI, "p", "g"]]);
+trial(7, 1000, [
+  gen,
+  ["l", 25 / Math.PI, "p", "x"],
+  ["l", 25 / Math.PI, "x", "g"],
+]);
+trial(8, 1000, [
+  gen,
+  ["r", 500, "p", "x"],
+  ["r", 500, "x", "y"],
+  ["c", 1 / (3.2 * Math.PI), "y", "g"],
+  probe,
+  ["lamp", 300, "p", "g"],
+]);
+trial(9, 1000, [
+  gen,
+  ["r", 1000, "p", "x"],
+  ["c", 1 / (4 * Math.PI), "x", "g"],
+  ["c", 1 / (4 * Math.PI), "x", "g"],
+]);
+trial(10, 1000, [
+  gen,
+  ["r", 20, "p", "x"],
+  ["l", 50 / Math.PI, "x", "y"],
+  ["c", 5 / Math.PI, "y", "g"],
+  ["lamp", 300, "p", "g"],
+]);
+trial(11, 0, [
+  ["battery", Math.SQRT2, "p", "g"],
+  ["r", 25, "p", "x"],
+  ["r", 25, "x", "y"],
+  ["lamp", 50, "y", "g"],
+]);
+trial(12, 1000, [
+  ["gen", 0.001, "a", "b"],
+  ["amp", 10, "p", "g"],
+  ["lamp", 100, "p", "g"],
+  ["lamp", 200, "p", "g"],
+]);
+trial(13, 1e6, [
+  ["gen", 0.5, "a", "b"],
+  ["rf", 20, "p", "g"],
+  ["lamp", 50, "p", "g"],
+  probe,
+]);
+trial(14, 1e6, [
+  ["gen", 0.5, "a", "b"],
+  ["rf", 20, "p", "g"],
+  ["piezo", 0.5, "p", "g"],
+  ["l", 1 / (8 * Math.PI ** 2), "p", "g"],
+  ["l", 1 / (8 * Math.PI ** 2), "p", "g"],
+]);
+console.log(
+  "✓ Alternate solutions for every contract, reversed layouts, shared feeds and misleading series readings",
+);
+trial(
+  6,
+  990,
+  [
+    ["gen", Math.SQRT2, "p", "g"],
+    ["lamp", 300, "p", "g"],
+  ],
+  false,
+);
+trial(
+  14,
+  1e6,
+  [
+    ["gen", 1, "a", "b"],
+    ["rf", 10, "p", "g"],
+    ["piezo", 0.5, "p", "g"],
+  ],
+  false,
 );

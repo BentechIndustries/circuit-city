@@ -1,10 +1,11 @@
+import { Bench } from "./Bench";
 import { circuits, advance, match, type Circuit } from "./circuits";
 import { buildable } from "./terrain";
 import { wireShort, income, reward } from "./sim";
 import { TriangleAlert } from "lucide-react";
 import { createPortal } from "react-dom";
 import { labs, primers } from "./labs";
-import { pages, Sketch, Experiment } from "./lessons";
+import { pages, Sketch } from "./lessons";
 import { CircuitSketch } from "./diagrams";
 import { tone as bell, updateAudio, editSound } from "./audio";
 import React from "react";
@@ -266,10 +267,9 @@ const guided = () => Number.isInteger(s.tutorial) && s.tutorial >= 0;
 let experiment = -1;
 const coach = () => (guided() ? pages[s.tutorial]?.[s.page || 0] : undefined);
 const practiceLog: number[] = JSON.parse(
-  localStorage.getItem("ccLessons") || "[]",
+  localStorage.getItem("ccBuilds") || "[]",
 );
-const studied = (i: number) =>
-  practiceLog.includes(i) || s.studied?.includes(i);
+const studied = (i: number) => practiceLog.includes(i);
 const pending = () =>
   labs.findIndex((l, i) => l.level <= s.level && !studied(i));
 function study(which: number) {
@@ -533,10 +533,12 @@ function publish() {
       const d = c.readings[p.id];
       if (!d) continue;
       next[p.id] = d;
-      if (p.k === "c")
-        d.full =
-          (c.timersHere.find((t) => t.device === p)?.src.v || scale) *
-          (event === "Surge" ? 1.1 : 1);
+      if (p.k === "c") {
+        const timer = c.timersHere.find((t) => t.devices.includes(p));
+        d.full = (timer?.src.v || scale) * (event === "Surge" ? 1.1 : 1);
+        if (timer && timer.devices.length > 1 && timer.size < p.v)
+          d.full *= timer.size / p.v;
+      }
       if (
         ["r", "lamp"].includes(p.k) &&
         d.power > 0.5 &&
@@ -1043,7 +1045,7 @@ function lesson(n: number) {
   );
 }
 function CapInfo({ c, p }: { c: Circuit; p: Part }) {
-  const t = c.timersHere.find((x) => x.device === p)!,
+  const t = c.timersHere.find((x) => x.devices.includes(p))!,
     d = data[p.id];
   if (!d) return null;
   const fraction = Math.min(100, (mag(d.u) / (d.full || t.src.v)) * 100);
@@ -1073,8 +1075,9 @@ function CapInfo({ c, p }: { c: Circuit; p: Part }) {
           : "The battery pulls electrons from one plate and pushes them onto the other. No electrons cross the gap. As the voltage builds, less voltage remains across the resistance, so the current falls."}
       </p>
       <small>
-        Time constant = {t.r} Ω × {p.v} µF = {fmt(t.seconds, "s")}. After five,
-        the change is over 99% complete. Simple loops then jump to their steady
+        {t.devices.length > 1 ? "Combined bank · " : ""}Time constant ={" "}
+        {num(t.r)} Ω × {num(t.size)} µF = {fmt(t.seconds, "s")}. After five, the
+        change is over 99% complete. Simple loops then jump to their steady
         reading.
       </small>
     </section>
@@ -1112,8 +1115,8 @@ function TimerGoal({ cap }: { cap: boolean }) {
           <div key={t.device.id}>
             <button className="list" onClick={() => inspect(t.device.id)}>
               {cap
-                ? t.r + " Ω × " + t.device.v + " µF"
-                : t.device.v + " mH ÷ " + t.r + " Ω"}{" "}
+                ? num(t.r) + " Ω × " + num(t.size) + " µF"
+                : num(t.size) + " mH ÷ " + num(t.r) + " Ω"}{" "}
               <b>{num(ms)} ms ↗</b>
             </button>
             {t.path.some((p) => p.k === "lamp") && (
@@ -1130,9 +1133,7 @@ function TimerGoal({ cap }: { cap: boolean }) {
                   : "Target met"
                 : (ms < target === cap ? "Raise" : "Lower") +
                   " total resistance to " +
-                  num(
-                    cap ? (target * 1000) / t.device.v : t.device.v / target,
-                  ) +
+                  num(cap ? (target * 1000) / t.size : t.size / target) +
                   " Ω for " +
                   target +
                   " ms."}
@@ -1319,13 +1320,15 @@ function Inspector({ p }: { p: Part }) {
           </select>
         </label>
       )}
-      {p.k === "c" && !signal && !c.timersHere.some((t) => t.device === p) && (
-        <p>
-          To watch the plates charge, make a loop with a battery, a resistor or
-          lamp, and this capacitor.
-        </p>
-      )}
-      {p.k === "c" && c.timersHere.some((t) => t.device === p) && (
+      {p.k === "c" &&
+        !signal &&
+        !c.timersHere.some((t) => t.devices.includes(p)) && (
+          <p>
+            To watch the plates charge, make a loop with a battery, a resistor
+            or lamp, and this capacitor.
+          </p>
+        )}
+      {p.k === "c" && c.timersHere.some((t) => t.devices.includes(p)) && (
         <CapInfo c={c} p={p} />
       )}
       <Chart p={p} />
@@ -1336,7 +1339,7 @@ function Inspector({ p }: { p: Part }) {
         </small>
       )}
       <div className="row">
-        {!(p.k === "c" && c.timersHere.some((t) => t.device === p)) && (
+        {!(p.k === "c" && c.timersHere.some((t) => t.devices.includes(p))) && (
           <button onClick={() => replay(c)}>Replay</button>
         )}
 
@@ -1462,7 +1465,7 @@ function Sidebar() {
     j = jobs[job - 1];
   if (!panel) return null;
   let title: Record<string, string> = {
-    study: experiment < 0 ? "Lessons" : "Practice",
+    study: "Lessons",
     inspect: p ? names[p.k] : "",
     jobs: "Contracts",
     research: "Research",
@@ -1487,33 +1490,15 @@ function Sidebar() {
           <X />
         </button>
       </div>
-      {panel === "study" &&
-        (experiment < 0 ? (
-          <>
-            <p>
-              {labs.filter((_, i) => studied(i)).length} of {labs.length}{" "}
-              complete. Choose any lesson, in any order.
-            </p>
-            <LessonList />
-          </>
-        ) : (
-          <Experiment
-            key={experiment}
-            id={experiment}
-            back={() => study(-1)}
-            finish={() => {
-              if (!practiceLog.includes(experiment))
-                practiceLog.push(experiment);
-              localStorage.setItem("ccLessons", JSON.stringify(practiceLog));
-              s.studied = Array.from(
-                new Set([...(s.studied || []), experiment]),
-              );
-              save();
-              tone(720);
-              study(-1);
-            }}
-          />
-        ))}
+      {panel === "study" && (
+        <>
+          <p>
+            {practiceLog.length} of {labs.length} builds complete. Choose any
+            lesson. Your city pauses while you experiment.
+          </p>
+          <LessonList />
+        </>
+      )}
       {panel === "inspect" && p && <Inspector p={p} />}
       {panel === "won" && (
         <>
@@ -1689,7 +1674,7 @@ function Sidebar() {
                 </button>
               </>
             ) : (
-              <p>All unlocked exercises complete.</p>
+              <p>All available builds complete.</p>
             )}
             <button className="list" onClick={() => study(-1)}>
               Topic checklist{" "}
@@ -1987,7 +1972,9 @@ function Guide({ reading }: { reading: number }) {
   );
 }
 function Extension({ level }: { level: number }) {
-  const battery = s.parts.find((p) => p.k === "battery");
+  const battery =
+    solution?.find((p) => p.k === "battery") ||
+    s.parts.find((p) => p.k === "battery");
   if (!battery) return <p>Begin with a 9 V battery.</p>;
   const group = island(s.parts, battery);
   const lamps = group.filter((p) => p.k === "lamp");
@@ -2031,6 +2018,36 @@ function Extension({ level }: { level: number }) {
           </div>
         )}
       </div>
+      {level === 3 && lamps.length >= 2 && data[battery.id] && (
+        <>
+          {lamps.slice(0, 2).map(
+            (p, i) =>
+              data[p.id] && (
+                <div className="row" key={p.id}>
+                  <small>
+                    Lamp {i + 1} · {fmt(mag(data[p.id].u), "V")}
+                  </small>
+                  <small>{fmt(data[p.id].power, "W")}</small>
+                </div>
+              ),
+          )}
+          {solution && lamps.some((p) => data[p.id]?.power < 0.01) && (
+            <p>
+              The current is right. Low voltage leaves little power for light,
+              so the lamps glow dimly.
+            </p>
+          )}
+          {!solution &&
+            lamps.filter(
+              (p) => data[p.id] && Math.abs(mag(data[p.id].i) - 0.01) < 0.00002,
+            ).length >= 2 && (
+              <p>
+                Check the split. The lamps need separate paths between the same
+                two junctions and a 9 V supply.
+              </p>
+            )}
+        </>
+      )}
       {tutorial &&
         spots.map(([a, b, k]) => {
           const occupied = s.parts.find(
@@ -2103,6 +2120,28 @@ function ShortWarning() {
   );
 }
 function App() {
+  if (panel === "study" && experiment >= 0)
+    return (
+      <Bench
+        key={experiment}
+        id={experiment}
+        icons={world.icons}
+        back={() => study(-1)}
+        close={() => open()}
+        sound={(k) => {
+          if (s.sound) {
+            if (k === "success") chord();
+            else editSound(k as Parameters<typeof editSound>[0]);
+          }
+        }}
+        finish={() => {
+          if (!practiceLog.includes(experiment)) practiceLog.push(experiment);
+          localStorage.setItem("ccBuilds", JSON.stringify(practiceLog));
+          study(-1);
+        }}
+      />
+    );
+
   if (menu)
     return panel === "study" ? (
       <div className="menu">
@@ -2293,7 +2332,9 @@ function App() {
           {!done && job > 1 && labs.some((l) => l.level === job) && (
             <button
               className="list labLink"
-              onClick={() => study(labs.findIndex((l) => l.level === job))}
+              onClick={() =>
+                study(job === 3 ? 34 : labs.findIndex((l) => l.level === job))
+              }
             >
               Learn {j[1]} <BookOpen />
             </button>
@@ -2453,9 +2494,6 @@ function draw() {
   map.dataset.build = tool && tool !== "erase" ? tool : "";
   root.render(<App />);
 }
-addEventListener("lesson-correct", () => {
-  if (s.sound) chord();
-});
 const shortcuts: Record<string, string> = {
   e: "erase",
   w: "wire",
@@ -2478,6 +2516,10 @@ addEventListener("keydown", (e) => {
     ["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName)
   )
     return;
+  if (panel === "study") {
+    if (e.key === "Escape") experiment >= 0 ? study(-1) : open();
+    return;
+  }
   if (menu) {
     if (e.key === "Escape") open();
     return;
@@ -2516,6 +2558,13 @@ let last = performance.now(),
   note = 0;
 let transientAccumulator = 0;
 function loop(t: number) {
+  if (panel === "study" && experiment >= 0) {
+    last = t;
+    updateAudio(s.sound, false, 0, 0);
+    requestAnimationFrame(loop);
+    return;
+  }
+
   if (menu) {
     last = t;
     updateAudio(false, false, 0, 0);

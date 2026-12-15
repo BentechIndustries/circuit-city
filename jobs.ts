@@ -23,11 +23,11 @@ export const jobs = [
   [
     "Double duty",
     "Kirchhoff’s laws",
-    "Keep the first branch. Add a second lamp in parallel so each branch draws 10 mA from the same 9 V battery.",
+    "Power two parallel lamp branches from one 9 V battery. Each lamp needs 10 mA. A shared resistor is fine.",
     "I in = Σ I out",
     "Start on the orange wire before the first resistor. Make a new path to the blue return. Leave the original path untouched.",
     "On the tutorial plot, go down the first interior column. Place a 600 Ω resistor above a 300 Ω lamp. They meet at the middle dot. Each branch now totals 900 Ω.",
-    "Charge cannot pile up at a junction. Voltages sum to zero around a loop.",
+    "Current splits at a junction and rejoins on the way back. A shared resistor carries the combined current.",
     "direct-current/chpt-6/kirchhoffs-current-law-kcl/",
   ],
   [
@@ -103,7 +103,7 @@ export const jobs = [
   [
     "Equal partners",
     "Power transfer",
-    "Deliver 10 mW to a lamp through a 50 Ω source resistor.",
+    "Deliver 10 mW to a matching 50 Ω lamp through 50 Ω of source resistance.",
     "P max = V rms² / (4R)",
     "Match the lamp to the source resistance.",
     "Use a 2 V peak generator and 50 Ω each for resistor and lamp.",
@@ -186,6 +186,103 @@ export function paths(parts: Part[], src: Part) {
   }
   return result;
 }
+
+// Collapse wire nodes, then combine like elements without crossing a branch or source.
+// Keep original members for meter checks, heating and rewards.
+type Edge = Part & { members: Part[] };
+const joins = (a: Part, b: Part) =>
+  (a.a === b.a && a.b === b.b) || (a.a === b.b && a.b === b.a);
+function equivalent(all: Part[], src: Part, mergeLoads = false) {
+  const parent = new Map<string, string>();
+  const node = (n: string): string =>
+    parent.has(n) ? node(parent.get(n)!) : n;
+  for (const p of all)
+    if (p.k === "wire" && node(p.a) !== node(p.b))
+      parent.set(node(p.a), node(p.b));
+  const edges: Edge[] = all
+    .filter((p) => !["scope", "meter", "sweep", "wire"].includes(p.k))
+    .map((p) => ({
+      ...p,
+      k: mergeLoads && p.k === "lamp" ? "r" : p.k,
+      a: node(p.a),
+      b: node(p.b),
+      members: [p],
+    }))
+    .filter((p) => p.a !== p.b);
+  const source = edges.find((e) => e.id === src.id);
+  if (!source) return [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    outer: for (let i = 0; i < edges.length; i++) {
+      const a = edges[i];
+      if (!["r", "l", "c"].includes(a.k)) continue;
+      for (let j = i + 1; j < edges.length; j++) {
+        const b = edges[j];
+        if (a.k !== b.k) continue;
+        const parallel = joins(a, b);
+        const common = [a.a, a.b].find((n) => n === b.a || n === b.b);
+        if (
+          !parallel &&
+          (common === undefined ||
+            edges.some(
+              (e) => e !== a && e !== b && (e.a === common || e.b === common),
+            ))
+        )
+          continue;
+        const sum = parallel === (a.k === "c");
+        a.v = sum ? a.v + b.v : 1 / (1 / a.v + 1 / b.v);
+        if (!parallel) {
+          a.a = a.a === common ? a.b : a.a;
+          a.b = b.a === common ? b.b : b.a;
+        }
+        a.members.push(...b.members);
+        edges.splice(j, 1);
+        changed = true;
+        break outer;
+      }
+    }
+  }
+  return paths(edges, source) as Edge[][];
+}
+// Walk each lamp out to its two junctions. A shared feed or return may lie
+// between the junctions and the battery. Two lamps in series share one path.
+function parallelLamps(all: Part[], src: Part, good: (p: Part) => boolean) {
+  const parent = new Map<string, string>();
+  const node = (n: string): string =>
+    parent.has(n) ? node(parent.get(n)!) : n;
+  for (const p of all)
+    if (p.k === "wire" && node(p.a) !== node(p.b))
+      parent.set(node(p.a), node(p.b));
+  const edges = all.filter(
+    (p) =>
+      !["scope", "meter", "sweep", "wire"].includes(p.k) &&
+      node(p.a) !== node(p.b),
+  );
+  const pairs = new Set<string>();
+  for (const lamp of edges.filter((p) => p.k === "lamp" && good(p))) {
+    const walk = (n: string) => {
+      let e = lamp;
+      for (let i = 0; i < edges.length; i++) {
+        if (n === node(src.a) || n === node(src.b)) return n;
+        const rest = edges.filter(
+          (p) => p !== e && (node(p.a) === n || node(p.b) === n),
+        );
+        if (rest.length !== 1) return n;
+        e = rest[0];
+        if (e.k !== "r") return undefined;
+        n = node(e.a) === n ? node(e.b) : node(e.a);
+      }
+    };
+    const a = walk(node(lamp.a)),
+      b = walk(node(lamp.b));
+    if (a === undefined || b === undefined || a === b) continue;
+    const key = JSON.stringify([a, b].sort());
+    if (pairs.has(key)) return true;
+    pairs.add(key);
+  }
+  return false;
+}
 export function check(
   level: number,
   all: Part[],
@@ -198,24 +295,22 @@ export function check(
   let gen = all.find((p) => p.k === "gen");
   for (let src of all.filter(
     (p) =>
+      (level === 11 && p.k === "battery") ||
       p.k ===
-      (level < 6
-        ? "battery"
-        : level < 12
-          ? "gen"
-          : level === 12
-            ? "amp"
-            : "rf"),
+        (level < 6
+          ? "battery"
+          : level < 12
+            ? "gen"
+            : level === 12
+              ? "amp"
+              : "rf"),
   )) {
     let group = island(all, src).filter(
       (p) => !["wire", "meter", "scope", "sweep"].includes(p.k),
     );
-    let get = (k: string) => group.find((p) => p.k === k)!,
-      r = get("r"),
-      c = get("c"),
-      l = get("l"),
-      m = get("lamp"),
-      z = get("piezo");
+    const lamps = group.filter((p) => p.k === "lamp"),
+      local = island(all, src);
+    const routes = () => equivalent(local, src);
     let I = (p: Part) => mag(data[p.id].i),
       U = (p: Part) => mag(data[p.id].u),
       P = (p: Part) => data[p.id].power;
@@ -226,16 +321,12 @@ export function check(
         group.some((p) => ["r", "lamp"].includes(p.k) && P(p) > 0.5))
     )
       continue;
-    let series = (...ps: Part[]) =>
-      group.length === ps.length + 1 &&
-      ps.every((p) => p && near(I(p), I(src)) && I(p) > 1e-10);
-    let res = group.filter((p) => p.k === "r");
+    const loadMatch = (p: Part) => near(p.v, 50);
     let pass = false;
     switch (level) {
       case 1:
         pass =
           near(U(src), 9) &&
-          !!r &&
           group.some((x) => x.k === "lamp" && near(I(x), 0.01));
         break;
       case 2: {
@@ -244,28 +335,27 @@ export function check(
             path.length === 3 &&
             path.filter((x) => x.k === "r").length === 2 &&
             path.some((x) => x.k === "lamp") &&
-            path.every((x) => near(U(x), 3) && near(I(x), 0.01)),
+            path.every((x) => near(U(x), 3) && I(x) > 0),
         );
         const old =
           previouslyPaid &&
-          res.length === 2 &&
-          series(...res) &&
-          res.some((x) => near(U(x), 3));
+          paths(local, src).some(
+            (path) =>
+              path.length === 2 &&
+              path.every((p) => p.k === "r") &&
+              path.some((p) => near(U(p), 3)),
+          );
         pass = near(U(src), 9) && (split || old);
         break;
       }
       case 3: {
-        const branches = paths(all, src).filter(
-          (path) =>
-            path.filter((x) => x.k === "lamp").length === 1 &&
-            path.every((x) => ["r", "lamp"].includes(x.k) && near(I(x), 0.01)),
-        );
+        const parallel = parallelLamps(local, src, (p) => near(I(p), 0.01));
         const old =
           previouslyPaid &&
           near(I(src), 0.02) &&
           group.filter((x) => x !== src && near(I(x), 0.01) && near(U(x), 9))
             .length === 2;
-        pass = near(U(src), 9) && (branches.length >= 2 || old);
+        pass = near(U(src), 9) && (parallel || old);
         break;
       }
       case 4:
@@ -281,51 +371,81 @@ export function check(
       }
       case 6:
         pass =
-          m &&
-          hz === 1000 &&
-          near(U(m), Math.SQRT2) &&
-          Math.abs(Math.sin(arg(data[m.id].u))) < 0.001;
+          near(hz, 1000) &&
+          lamps.some(
+            (p) =>
+              near(U(p), Math.SQRT2) &&
+              Math.abs(Math.sin(arg(data[p.id].u))) < 0.002,
+          );
         break;
       case 7:
-        pass = l && hz === 1000 && I(l) > 0 && near(U(l) / I(l), 100);
+        pass =
+          near(hz, 1000) &&
+          (group.some(
+            (p) => p.k === "l" && I(p) > 1e-10 && near(U(p) / I(p), 100),
+          ) ||
+            routes().some((path) =>
+              path.some(
+                (p) => p.k === "l" && near(2 * Math.PI * hz * p.v * 0.001, 100),
+              ),
+            ));
         break;
       case 8:
-        pass = series(r, c) && hz === 1600 && near(U(c) / U(src), Math.SQRT1_2);
-        break;
       case 9:
-        pass =
-          series(r, c) &&
-          hz === 1000 &&
-          near(20 * Math.log10(U(r) / U(src)), -3.0103) &&
-          near(Math.cos(2 * (arg(data[r.id].u) - arg(data[src.id].u))) + 1, 1);
-        break;
       case 10:
-        pass =
-          series(r, c, l) &&
-          hz === 1000 &&
-          near(U(l), U(c)) &&
-          near(U(l) / U(r), 5);
+        // Test the transfer function at the requested frequency, even when the
+        // player's generator is presently sweeping elsewhere.
+        pass = equivalent(local, src, true).some((path) => {
+          const r = path.find((p) => p.k === "r"),
+            c = path.find((p) => p.k === "c"),
+            l = path.find((p) => p.k === "l");
+          if (!r || !c) return false;
+          const w = 2 * Math.PI * (level === 8 ? 1600 : 1000);
+          if (level === 10)
+            return (
+              path.length === 3 &&
+              !!l &&
+              near(hz, 1000) &&
+              near(w * l.v * 0.001, 1e6 / (w * c.v)) &&
+              near((w * l.v * 0.001) / r.v, 5)
+            );
+          return path.length === 2 && near(w * r.v * c.v * 1e-6, 1);
+        });
         break;
       case 11:
-        pass =
-          series(r, m) && near(r.v, 50) && near(m.v, 50) && near(P(m), 0.01);
+        pass = routes().some(
+          (path) =>
+            path.length === 2 &&
+            path.some((p) => p.k === "r" && near(p.v, 50)) &&
+            path.some(
+              (p) => p.k === "lamp" && loadMatch(p) && near(P(p), 0.01),
+            ),
+        );
         break;
       case 12:
-        pass = !!gen && near(gen.v, 0.001) && series(m) && near(U(m), 0.01);
+        pass =
+          !!gen &&
+          near(gen.v, 0.001) &&
+          lamps.some((m) => near(U(m), 0.01) && near(U(src), 0.01));
         break;
       case 13:
-        pass = series(m) && hz === 1e6 && near(m.v, 50) && near(P(m), 0.25);
+        pass =
+          near(hz, 1e6) &&
+          near(U(src) / I(src), 50) &&
+          Math.abs(Math.sin(arg(data[src.id].u) - arg(data[src.id].i))) <
+            0.002 &&
+          lamps.some(
+            (m) => loadMatch(m) && near(P(m), 0.25) && near(P(src), -0.25),
+          );
         break;
       case 14:
         pass =
-          z &&
-          l &&
-          hz === 1e6 &&
-          near(P(z), 0.25) &&
+          near(hz, 1e6) &&
           near(U(src) / I(src), 50) &&
+          Math.abs(Math.sin(arg(data[src.id].u) - arg(data[src.id].i))) <
+            0.002 &&
           near(P(src), -0.25) &&
-          near(z.v, 0.5) &&
-          near(U(l), U(z));
+          group.some((z) => z.k === "piezo" && near(P(z), 0.25));
         break;
     }
     if (pass) return group;
@@ -333,26 +453,26 @@ export function check(
 }
 
 export function timerBranches(ps: Part[], src: Part) {
-  return paths(ps, src).flatMap((path) => {
-    const stored = path.filter((p) => p.k === "c" || p.k === "l");
-    const r = path
-      .filter((p) => p.k === "r" || p.k === "lamp")
-      .reduce((a, p) => a + p.v, 0);
+  return equivalent(ps, src, true).flatMap((edges) => {
+    const stored = edges.filter((e) => e.k === "c" || e.k === "l");
     if (
       stored.length !== 1 ||
-      !r ||
-      path.some((p) => !["r", "lamp", "l", "c"].includes(p.k))
+      edges.some((p) => !["r", "c", "l"].includes(p.k))
     )
       return [];
-    const device = stored[0];
+    const r = edges.filter((e) => e.k === "r").reduce((a, e) => a + e.v, 0);
+    if (!r) return [];
+    const { members: devices, v: size } = stored[0],
+      device = devices[0];
     return [
       {
         src,
         device,
+        devices,
+        size,
         r,
-        path,
-        seconds:
-          device.k === "c" ? r * device.v * 1e-6 : (device.v * 0.001) / r,
+        path: edges.flatMap((e) => e.members),
+        seconds: device.k === "c" ? r * size * 1e-6 : (size * 0.001) / r,
       },
     ];
   });

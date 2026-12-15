@@ -46,7 +46,7 @@ export function circuits(parts: Part[], defaultHz: number) {
         : 0;
     const timersHere = hz ? [] : timers(group);
     const dynamic = !hz && group.some((p) => p.k === "c" || p.k === "l");
-    const tau = timersHere[0]?.seconds || 0.001;
+    const tau = Math.max(0, ...timersHere.map((t) => t.seconds)) || 0.001;
     return {
       ps,
       group,
@@ -73,7 +73,11 @@ export function advance(c: Circuit, event = "", reset = false) {
       throw Error("Keep the generator separate from the battery.");
     if (c.ps.filter((p) => p.k === "gen").some((p) => p.hz && p.hz !== c.hz))
       throw Error("Use one frequency per connected loop.");
-    if (c.drain && reset) c.readings = solve(c.ps, 0, 0, {}, event);
+    if (c.drain && reset) {
+      // A series capacitor bank has floating internal nodes at steady state.
+      // Approach the charged state with a long implicit step to preserve charge balance.
+      c.readings = solve(c.ps, 0, c.tau * 1e6, {}, event);
+    }
     const ps = c.drain
       ? c.ps.map((p) => (p.k === "battery" ? { ...p, v: 0 } : p))
       : c.ps;
@@ -93,10 +97,11 @@ export function advance(c: Circuit, event = "", reset = false) {
           c.timersHere.every(
             (t) =>
               t.device.k !== "c" ||
-              Math.abs(
-                mag(final[t.device.id].u) -
-                  (c.drain ? 0 : t.src.v * (event === "Surge" ? 1.1 : 1)),
-              ) < 1e-6,
+              (t.devices.length === 1 &&
+                Math.abs(
+                  mag(final[t.device.id].u) -
+                    (c.drain ? 0 : t.src.v * (event === "Surge" ? 1.1 : 1)),
+                ) < 1e-6),
           )
         )
           c.readings = final;
@@ -113,14 +118,15 @@ export function match(groups: Circuit[], level: number, paid = false) {
       c.fault ||
       !c.group.some(
         (p) =>
+          (level === 11 && p.k === "battery") ||
           p.k ===
-          (level < 6
-            ? "battery"
-            : level < 12
-              ? "gen"
-              : level === 12
-                ? "amp"
-                : "rf"),
+            (level < 6
+              ? "battery"
+              : level < 12
+                ? "gen"
+                : level === 12
+                  ? "amp"
+                  : "rf"),
       )
     )
       continue;

@@ -1,4 +1,4 @@
-import { buildable, riverX } from "./terrain";
+import { buildable, riverX, scenery } from "./terrain";
 // Canvas projection for browsers with hardware acceleration disabled.
 import * as T from "three";
 import { voltageColour, type Part, type Data, mag } from "./sim";
@@ -34,10 +34,7 @@ export class CanvasBoard {
       start = "",
       models,
     } = scene.userData;
-    let key =
-      cam.matrixWorld.elements.join() +
-      [size, land] +
-      parts.map((p: Part) => p.id).join();
+    let key = cam.matrixWorld.elements.join() + [size, land];
     if (!icon && key !== this.key) {
       this.key = key;
       let b = this.background;
@@ -60,13 +57,10 @@ export class CanvasBoard {
         c.beginPath();
         c.ellipse(u, v, s * 0.55, s * 0.4, 0, 0, 7);
         c.fill();
+        if (!scenery(x, z)) continue;
         if (
-          (Math.abs(x - 0.5) > 1.94 + land || Math.abs(z) > 1.53 + land) &&
-          Math.abs(x - river(z)) > 0.69 &&
+          Math.abs(x - river(z) - 0.5) > 0.69 &&
           r() > 0.81 &&
-          !parts.some((p: Part) =>
-            [p.a, p.b].includes(Math.round(x) + "," + Math.round(z)),
-          ) &&
           Math.cos(x * 4) + Math.sin(z * 3) > -0.55
         )
           trees.push([u, v, s]);
