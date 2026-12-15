@@ -11,6 +11,7 @@ export function initialise() {
     return;
   }
   ctx = new AudioContext();
+  preloadEdits();
   bus = ctx.createGain();
   bus.gain.value = 0.78;
   bus.connect(ctx.destination);
@@ -99,4 +100,29 @@ export function updateAudio(
         tone([1710, 2180, 1970][i], 0.18, 0.003, 3.94 + i * 0.1, 0.66);
     }
   }
+}
+
+const clips = new Map<string, AudioBuffer>();
+function preloadEdits() {
+  for (const key of ["build", "salvage"]) {
+    fetch("/" + key + ".wav")
+      .then((r) => r.arrayBuffer())
+      .then((bytes) => ctx.decodeAudioData(bytes))
+      .then((clip) => clips.set(key, clip))
+      .catch(() => {});
+  }
+}
+export function editSound(key: "build" | "salvage") {
+  initialise();
+  const buffer = clips.get(key);
+  if (!buffer) {
+    tone(key === "build" ? 860 : 390, 0.1);
+    return;
+  }
+  const src = ctx.createBufferSource(),
+    level = ctx.createGain();
+  src.buffer = buffer;
+  level.gain.value = 0.42;
+  src.connect(level).connect(bus);
+  src.start();
 }

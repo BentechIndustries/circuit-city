@@ -1,5 +1,5 @@
 import { CircuitSketch } from "./diagrams";
-import { tone as bell, updateAudio } from "./audio";
+import { tone as bell, updateAudio, editSound } from "./audio";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -66,7 +66,8 @@ const fresh = () => ({
   land: 0,
   hz: 1000,
   day: 0,
-  sound: false,
+  sound: true,
+  brightness: 70,
   cycle: true,
   labels: true,
   bonus: 0,
@@ -375,11 +376,16 @@ function edit(ps: Part[], undo = false) {
     if (history.length > 100) history.shift();
     future = [];
   }
+  const change =
+    ps.length < s.parts.length
+      ? "salvage"
+      : ps.some((p) => !s.parts.some((q) => p.id === q.id))
+        ? "build"
+        : null;
   s.parts = ps;
   run(true);
   save();
-  tone(820, 0.065);
-  tone(1230, 0.045, 0.025, 0.028);
+  if (s.sound && change) editSound(change);
   return true;
 }
 function undo(redo = false) {
@@ -1168,7 +1174,7 @@ function Sidebar() {
       {panel === "settings" && (
         <>
           {[
-            ["cycle", "Day and night"],
+            ["cycle", "Day and night cycle"],
             ["labels", "Value labels"],
             ["sound", "Music and effects"],
           ].map(([k, l]) => (
@@ -1181,10 +1187,29 @@ function Sidebar() {
                 save();
               }}
             >
-              {l}
-              {(s as any)[k] ? "On" : "Off"}
+              <span>{l}</span>
+              <span>{(s as any)[k] ? "On" : "Off"}</span>
             </button>
           ))}
+          {s.cycle && (
+            <>
+              <label htmlFor="brightness">
+                Night brightness <b>{s.brightness ?? 70}%</b>
+              </label>
+              <input
+                type="range"
+                id="brightness"
+                min="0"
+                max="100"
+                value={s.brightness ?? 70}
+                onChange={(e) => {
+                  s.brightness = Number(e.target.value);
+                  save();
+                  draw();
+                }}
+              />
+            </>
+          )}
           <button className="list" onClick={() => open("help")}>
             Field guide <HelpCircle />
           </button>
@@ -1660,7 +1685,15 @@ function loop(t: number) {
     }
     draw();
   }
-  world.frame(data, phase, dt, night, sel, start, scale);
+  world.frame(
+    data,
+    phase,
+    dt,
+    night * (1 - (s.brightness ?? 70) / 100),
+    sel,
+    start,
+    scale,
+  );
   requestAnimationFrame(loop);
 }
 addEventListener("pagehide", save);
