@@ -64,7 +64,7 @@ const fresh = () => ({
   tutorial: 0,
   page: 0,
   studied: [] as number[],
-  money: 1500,
+  money: 150,
   level: 1,
   done: [] as number[],
   land: 0,
