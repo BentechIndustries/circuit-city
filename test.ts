@@ -432,3 +432,18 @@ trial(
   ],
   false,
 );
+import { heights, signalColour } from "./heights";
+const elevations = heights(s, solve(s), [], 0, 9);
+assert(
+  Math.abs(elevations.get(s[0].a)! - elevations.get(s[0].b)! - 0.56) < 1e-8,
+);
+const up = heights(filter, f, filter, 0, 1),
+  down = heights(filter, f, filter, Math.PI, 1);
+assert(
+  up.get("a")! > up.get("g")! &&
+    down.get("a")! < down.get("g")! &&
+    down.get("a")! > 0,
+);
+assert.equal(signalColour([1, 0], true), signalColour([5, 0], true));
+assert.notEqual(signalColour([1, 0], true), signalColour([0, 1], true));
+console.log("✓ Voltage height, signed swings and phase colours");

@@ -1,3 +1,4 @@
+import { heights, signalColour } from "./heights";
 import { buildable, riverX, scenery } from "./terrain";
 import { CanvasBoard } from "./fallback";
 import * as T from "three";
@@ -739,6 +740,15 @@ export function createWorld(
     if (key === "tilt") tilt = Math.min(1.55, Math.max(0.32, tilt + n));
     camera();
   }
+  let levels = new Map<string, number>();
+  function lift(g: T.Group, p: Part) {
+    const a = levels.get(p.a) || 0,
+      b = levels.get(p.b) || 0;
+    g.position.y = (a + b) / 2;
+    g.rotation.order = "YXZ";
+    g.rotation.z = Math.atan(b - a);
+    g.scale.x = Math.hypot(1, b - a);
+  }
   function pick(e: PointerEvent) {
     ray.setFromCamera(
       new T.Vector2(
@@ -752,7 +762,13 @@ export function createWorld(
     let hit = ray
       .intersectObjects([...models.values()], true)
       .find((h) => !(h.object as any).isSprite && h.object.name !== "traffic");
-    if (hit) id = hit.object.parent?.userData.id;
+    if (hit) {
+      id = hit.object.parent?.userData.id;
+      if (levels.size && id != null) {
+        v.x = hit.point.x;
+        v.z = hit.point.z;
+      }
+    }
     return { v, id, node: Math.round(v.x) + "," + Math.round(v.z) };
   }
   const preview = new T.Group();
@@ -841,7 +857,7 @@ export function createWorld(
     for (const p of parts) {
       if (p.k !== "wire") continue;
       const v = point(p.a).lerp(point(p.b), 0.5);
-      v.y = 0.09;
+      v.y = 0.09 + (models.get(p.id)?.position.y || 0);
       v.project(cam);
       const a = ((1 + v.x) * innerWidth) / 2,
         b = ((1 - v.y) * innerHeight) / 2;
@@ -1034,7 +1050,11 @@ export function createWorld(
     start: string,
     scale: number,
     ac: Part[],
+    elevated = false,
   ) {
+    levels = elevated ? heights(parts, data, ac, phase, scale) : new Map();
+    if (preview.visible && previewPart) lift(preview, previewPart);
+
     sky.intensity = 1.68 - night * 1.31;
     sun.intensity = 2.15 - night * 1.93;
     sky.color.setRGB(1 - night * 0.68, 1 - night * 0.49, 1);
@@ -1044,6 +1064,9 @@ export function createWorld(
       cursor.visible = true;
       cursor.position.copy(point(start));
     }
+    if (cursor.visible)
+      cursor.position.y =
+        levels.get(cursor.position.x + "," + cursor.position.z) || 0;
     const tip = document.getElementById("wireRead");
     if (tip) tip.style.display = "none";
     for (let p of parts) {
@@ -1053,6 +1076,7 @@ export function createWorld(
           ac.includes(p)
             ? z[0] * Math.cos(phase) - z[1] * Math.sin(phase)
             : z[0];
+      lift(g, p);
       if (tip && p.k === "wire" && p.id === hover && d && !down) {
         tip.style.display = "block";
         tip.style.left = Math.min(innerWidth - 210, hx + 14) + "px";
@@ -1087,7 +1111,14 @@ export function createWorld(
             m.material === (g.getObjectByName("a") as any).material
           )
             m.material = m.material.clone();
-          m.material.color.setHex(voltageColour(v, scale));
+          m.material.color.setHex(
+            elevated
+              ? signalColour(
+                  d ? (m.name === "a" ? d.a : d.b) : [0, 0],
+                  ac.includes(p),
+                )
+              : voltageColour(v, scale),
+          );
           m.material.emissive
             .copy(m.material.color)
             .multiplyScalar(0.19 + night * 0.55);
@@ -1118,7 +1149,7 @@ export function createWorld(
       let label = document.getElementById("tag" + p.id);
       if (label) {
         let pos = g.position.clone();
-        pos.y = p.k === "r" || p.k === "l" ? 0.39 : 0.91;
+        pos.y += p.k === "r" || p.k === "l" ? 0.39 : 0.91;
         pos.project(cam);
         label.style.transform =
           "translate(" +
@@ -1141,11 +1172,15 @@ export function createWorld(
       scale,
       start,
       models,
+      levels,
+      elevated,
       ac,
     };
     for (const el of document.querySelectorAll<HTMLElement>("[data-target]")) {
       const q = point(el.dataset.target!);
-      q.y = Number(el.dataset.height || 0.09);
+      q.y =
+        Number(el.dataset.height || 0.09) +
+        (levels.get(el.dataset.target!) || 0);
       q.project(cam);
       el.style.left = ((q.x + 1) * innerWidth) / 2 + "px";
       el.style.top = ((1 - q.y) * innerHeight) / 2 + "px";
@@ -1158,7 +1193,7 @@ export function createWorld(
           .fault!.split(" ")
           .map((n) => {
             const v = point(n);
-            v.y = 0.11;
+            v.y = 0.11 + (levels.get(n) || 0);
             v.project(cam);
             return [
               ((1 + v.x) * innerWidth) / 2,

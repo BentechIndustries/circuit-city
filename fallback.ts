@@ -1,3 +1,4 @@
+import { signalColour } from "./heights";
 import { buildable, riverX, scenery } from "./terrain";
 // Canvas projection for browsers with hardware acceleration disabled.
 import * as T from "three";
@@ -143,7 +144,7 @@ export class CanvasBoard {
     }
     const xy = (n: string) => {
       let [x, z] = n.split(",").map(Number);
-      return proj(x, z);
+      return proj(x, z, scene.userData.levels?.get(n) || 0);
     };
     const circ = (x: number, y: number, r: number, color: string) => {
       ctx.beginPath();
@@ -190,7 +191,13 @@ export class CanvasBoard {
           -0.045,
           1.02,
           0.076,
-          "#" + voltageColour(v, scale).toString(16).padStart(6, "0"),
+          "#" +
+            (scene.userData.elevated
+              ? signalColour(d?.a || [0, 0], scene.userData.ac.includes(p))
+              : voltageColour(v, scale)
+            )
+              .toString(16)
+              .padStart(6, "0"),
         );
       } else {
         for (let x of [-0.5, 0.29]) rect(x, -0.024, 0.21, 0.048, "#bdc7ce");

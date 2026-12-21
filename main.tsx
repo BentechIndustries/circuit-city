@@ -80,22 +80,34 @@ const fresh = () => ({
   brightness: 70,
   cycle: true,
   labels: true,
+  elevation: false,
   bonus: 0,
   stars: 0,
 });
 let s: ReturnType<typeof fresh> =
   JSON.parse(localStorage.getItem("ccity4") || "null") || fresh();
-let menu = true,
+let sandbox = false,
+  menu = true,
   finishedGuide = false,
   archives = false;
 function launch(kind: string) {
   const existing = localStorage.getItem("ccity4");
-  if (kind !== "resume" && existing) {
+  sandbox = kind === "sandbox";
+  if (!sandbox && kind !== "resume" && existing) {
     const old = JSON.parse(existing);
     if (old.parts.length || old.done.length || old.land)
       localStorage.setItem("city-" + Date.now(), existing);
   }
-  if (kind.startsWith("city-")) {
+  if (sandbox)
+    s = {
+      ...fresh(),
+      sound: s.sound,
+      ...JSON.parse(localStorage.getItem("ccSandbox") || "{}"),
+      level: 14,
+      tutorial: -1,
+    };
+  else if (kind === "resume" && existing) s = JSON.parse(existing);
+  else if (kind.startsWith("city-")) {
     s = JSON.parse(localStorage.getItem(kind)!);
     localStorage.removeItem(kind);
   } else if (kind !== "resume")
@@ -128,6 +140,9 @@ function launch(kind: string) {
 }
 function home() {
   save();
+  if (sandbox)
+    s = JSON.parse(localStorage.getItem("ccity4") || "null") || fresh();
+  sandbox = false;
   menu = true;
   archives = false;
   panel = tool = start = "";
@@ -180,6 +195,14 @@ function Menu() {
             <button className="play" onClick={() => launch("play")}>
               <Play fill="currentColor" />
               Play <small>Empty plot</small>
+            </button>
+            <button onClick={() => launch("sandbox")}>
+              <Grid2x2 />
+              Sandbox{" "}
+              <small>
+                {localStorage.getItem("ccSandbox") ? "Resume · " : ""}Unlimited
+                funds
+              </small>
             </button>
             <button onClick={() => launch("tutorial")}>
               <BookOpen />
@@ -408,7 +431,7 @@ function notify(t: string) {
 function save() {
   try {
     if (menu) return;
-    localStorage.setItem("ccity4", JSON.stringify(s));
+    localStorage.setItem(sandbox ? "ccSandbox" : "ccity4", JSON.stringify(s));
   } catch {
     notify("Storage full. Save unavailable.");
   }
@@ -446,6 +469,7 @@ const value = (p: Part) =>
     : num(p.v) + " " + unit[p.k];
 const selected = () => s.parts.find((x) => x.id === sel);
 function spend(n: number) {
+  if (sandbox) return true;
   if (s.money < n) {
     notify(
       "Need " + money(n - s.money) + " more. Salvage parts or collect income.",
@@ -551,6 +575,13 @@ function publish() {
     lastHeat = now;
   }
   data = next;
+  if (s.elevation)
+    scale =
+      Math.max(
+        0.000001,
+        ...Object.values(data).flatMap((d) => [mag(d.a), mag(d.b)]),
+      ) || 9;
+  if (!s.parts.length) scale = 9;
   err = networks.find((c) => c.fault)?.fault || "";
 }
 function replay(c: Circuit, drain = false) {
@@ -793,7 +824,7 @@ const world = createWorld(map, pick);
 world.rebuild([], 0);
 
 function claim() {
-  solution = match(networks, job);
+  solution = sandbox ? undefined : match(networks, job);
   if (!solution || s.done.includes(job)) return;
   finishedGuide = guided();
   s.tutorial = -1;
@@ -1232,7 +1263,7 @@ function Inspector({ p }: { p: Part }) {
           )}
           {p.k === "wire" && (
             <p>
-              Wire colour shows{" "}
+              {s.elevation ? "Wire height shows " : "Wire colour shows "}
               {fmt(
                 signal
                   ? d.a[0] * Math.cos(phase) - d.a[1] * Math.sin(phase)
@@ -1276,7 +1307,11 @@ function Inspector({ p }: { p: Part }) {
             onChange={(e) => set({ v: +e.target.value })}
           />
           <button onClick={() => set({ q: !p.q })}>
-            {p.q ? "Precision • 0.1% drift ✓" : "Upgrade to precision • £20"}
+            {p.q
+              ? "Precision • 0.1% drift ✓"
+              : sandbox
+                ? "Upgrade to precision"
+                : "Upgrade to precision • £20"}
           </button>
         </>
       )}
@@ -1294,6 +1329,24 @@ function Inspector({ p }: { p: Part }) {
             Use separate loops for different frequencies and for batteries.
           </small>
         </>
+      )}
+      {p.k === "amp" && (
+        <section>
+          <b>Operational amplifier</b>
+          <p>
+            Choose a separate generator below. Connect a lamp across the
+            amplifier terminals. Gain sets how much larger the output is.
+            Inverting flips the wave.
+          </p>
+          {c.gen && (
+            <strong>
+              {fmt(c.gen.v, "V")} in → {fmt(c.gen.v * p.v, "V")} peak out
+            </strong>
+          )}
+          <small>
+            Ideal closed-loop model with internal feedback and supply.
+          </small>
+        </section>
       )}
       {["amp", "rf"].includes(p.k) && (
         <button onClick={() => set({ inv: !p.inv })}>
@@ -1350,7 +1403,7 @@ function Inspector({ p }: { p: Part }) {
             open();
           }}
         >
-          Salvage {money(cost[p.k] + (p.q ? 20 : 0))}
+          Salvage {!sandbox && money(cost[p.k] + (p.q ? 20 : 0))}
         </button>
       </div>
       <h3>Why it works</h3>
@@ -1766,7 +1819,7 @@ function Sidebar() {
                   .find((i) => shortcuts[i] === k)
                   ?.toUpperCase()}
               </span>
-              <span>{money(cost[k])}</span>
+              <span>{sandbox ? "Free" : money(cost[k])}</span>
             </button>
           ))}
       {panel === "rating" && (
@@ -1801,6 +1854,7 @@ function Sidebar() {
           {[
             ["cycle", "Day and night cycle"],
             ["labels", "Value labels"],
+            ...(!guided() ? [["elevation", "Voltage elevation"]] : []),
             ["sound", "Music and effects"],
           ].map(([k, l]) => (
             <button
@@ -1808,6 +1862,7 @@ function Sidebar() {
               className="list"
               onClick={() => {
                 (s as any)[k] = !(s as any)[k];
+                if (k === "elevation") run(true);
                 tone();
                 save();
               }}
@@ -1816,6 +1871,13 @@ function Sidebar() {
               <span>{(s as any)[k] ? "On" : "Off"}</span>
             </button>
           ))}
+          {s.elevation && (
+            <p>
+              Height follows instantaneous voltage. Zero sits above the grass to
+              leave room for negative swings. Wire colours show steady signals
+              or alternating voltage phase relative to the simulation clock.
+            </p>
+          )}
           {s.cycle && (
             <>
               <label htmlFor="brightness">
@@ -1851,8 +1913,11 @@ function Sidebar() {
       {panel === "clear" && (
         <>
           <p>
-            Return all parts to the shop for {money(total(s.parts))}. Keep
-            research and earnings.
+            {sandbox
+              ? "Clear the sandbox? Your campaign stays untouched."
+              : "Return all parts for " +
+                money(total(s.parts)) +
+                ". Keep research and earnings."}
           </p>
           <button
             className="primary"
@@ -1861,7 +1926,7 @@ function Sidebar() {
               open();
             }}
           >
-            Clear and refund
+            Clear board
           </button>
         </>
       )}
@@ -2247,16 +2312,22 @@ function App() {
         </div>
         <div className="hud funds">
           <Coins color="#ffcf56" />
-          {money(s.money)}
-          <small>+{money(rate)}/5s</small>
-          <hr />
-          {button(
-            "City rating",
+          {sandbox ? (
+            <b>Sandbox · £∞</b>
+          ) : (
             <>
-              <Star fill="#ffcd51" color="#ffcd51" />
-              {s.stars}
-            </>,
-            () => open("rating"),
+              {money(s.money)}
+              <small>+{money(rate)}/5s</small>
+              <hr />
+              {button(
+                "City rating",
+                <>
+                  <Star fill="#ffcd51" color="#ffcd51" />
+                  {s.stars}
+                </>,
+                () => open("rating"),
+              )}
+            </>
           )}
         </div>
         <div className="grow" />
@@ -2291,7 +2362,7 @@ function App() {
           {button("Settings", <Settings />, () => open("settings"))}
         </div>
       </header>
-      {intro ? (
+      {sandbox ? null : intro ? (
         <Guide reading={reading} />
       ) : (
         <div className="paper contract">
@@ -2388,16 +2459,36 @@ function App() {
         className="hud voltage"
         style={{ display: intro && s.tutorial < 2 ? "none" : undefined }}
       >
-        <div>
-          <Zap size={15} /> Voltage
-        </div>
-        <i />
-        <div>
-          0 V<span>{fmt(scale / 2, "V")}</span>
-          <span>{fmt(scale, "V")}</span>
-        </div>
+        {s.elevation ? (
+          <>
+            <b>Height · voltage</b>
+            <small>±{fmt(scale, "V")} · grey zero</small>
+            <small style={{ color: "#ffcc71" }}>Gold · steady voltage</small>
+            <i
+              style={{
+                background:
+                  "linear-gradient(90deg,#35daf5,#a48aff,#ff789f,#72efa8,#35daf5)",
+              }}
+            />
+            <div>
+              0° <span>180°</span>360°
+            </div>
+            <small>Alternating phase</small>
+          </>
+        ) : (
+          <>
+            <div>
+              <Zap size={15} /> Voltage
+            </div>
+            <i />
+            <div>
+              0 V<span>{fmt(scale / 2, "V")}</span>
+              <span>{fmt(scale, "V")}</span>
+            </div>
+          </>
+        )}{" "}
         {(!intro || s.tutorial >= 6) && <small>Moving dots = current</small>}
-        {ac.length > 0 && <small>Purple = negative</small>}
+        {!s.elevation && ac.length > 0 && <small>Purple = negative</small>}
         <div
           className="wireRead"
           id={
@@ -2411,7 +2502,8 @@ function App() {
       <footer>
         {!intro && (
           <div className="hud library">
-            {button("Research", <FlaskConical />, () => open("research"))}
+            {!sandbox &&
+              button("Research", <FlaskConical />, () => open("research"))}
             {button("Notebook", <BookOpen />, () => open("book"))}
             {button("Lessons", <GraduationCap />, () => study(-1))}
           </div>
@@ -2430,7 +2522,7 @@ function App() {
                       .find((i) => shortcuts[i] === k)
                       ?.toUpperCase() +
                     "]" +
-                    (names[k] ? " • " + money(cost[k]) : "")
+                    (names[k] && !sandbox ? " • " + money(cost[k]) : "")
               }
               className={
                 tool === k
@@ -2478,7 +2570,7 @@ function App() {
                       ? "Click the next dot • Esc ends this run"
                       : names[tool] +
                         " " +
-                        money(cost[tool]) +
+                        (sandbox ? "" : money(cost[tool])) +
                         (tool === "wire"
                           ? " • Click dots to route • Esc to exit"
                           : " • Click between dots • Hold Shift to repeat")
@@ -2592,7 +2684,7 @@ function loop(t: number) {
         Math.min(1, (-Math.cos(((s.day - 60) * Math.PI) / 180) - 0.05) * 2),
       )
     : 0;
-  if (!guided() && time > nextEvent) {
+  if (!sandbox && !guided() && time > nextEvent) {
     event = Math.random() < 0.5 ? "Heatwave" : "Surge";
     eventTime = time + 18;
     nextEvent = time + 125 + Math.random() * 90;
@@ -2615,7 +2707,7 @@ function loop(t: number) {
   );
   if (t - lastUI > 100) {
     lastUI = t;
-    solution = match(networks, job);
+    solution = sandbox ? undefined : match(networks, job);
     live = s.done.filter((n) => match(networks, n, true));
     rate = income(
       live.length,
@@ -2627,7 +2719,7 @@ function loop(t: number) {
       ).length,
     );
     if (guided()) rate = 0;
-    if (!guided() && time - lastPay >= 5) {
+    if (!sandbox && !guided() && time - lastPay >= 5) {
       s.money += rate;
       lastPay = time;
     }
@@ -2646,6 +2738,7 @@ function loop(t: number) {
     start,
     scale,
     ac,
+    s.elevation,
   );
   requestAnimationFrame(loop);
 }
